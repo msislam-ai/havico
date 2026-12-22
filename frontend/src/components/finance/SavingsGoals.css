@@ -1,0 +1,36 @@
+.hv-savings { margin-bottom: var(--s-4); }
+.hv-savings .hv-card__header { align-items: flex-start; }
+.hv-savings .hv-card__header h2 { margin: 0; font-size: 16px; }
+.hv-savings .hv-card__header p { margin: 4px 0 0; font-size: 12px; }
+.hv-savings__archived { display: flex; align-items: center; gap: 8px; margin-bottom: var(--s-3); color: var(--text-muted); font-size: 12px; }
+.hv-savings__archived input { accent-color: var(--primary); }
+.hv-savings__list { display: grid; gap: var(--s-3); }
+.hv-savings-goal { padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); }
+.hv-savings-goal.is-archived { opacity: .76; }
+.hv-savings-goal__head,
+.hv-savings-goal__head > div:first-child,
+.hv-savings-goal__actions,
+.hv-savings-goal__amounts,
+.hv-savings-goal__foot,
+.hv-savings-goal__buttons { display: flex; align-items: center; }
+.hv-savings-goal__head { justify-content: space-between; gap: var(--s-2); }
+.hv-savings-goal__head > div:first-child { min-width: 0; flex-wrap: wrap; gap: 8px; }
+.hv-savings-goal__head strong { overflow-wrap: anywhere; }
+.hv-savings-goal__actions { flex-shrink: 0; }
+.hv-savings-goal__amounts { justify-content: space-between; gap: var(--s-2); margin: var(--s-3) 0 var(--s-2); color: var(--text-muted); font-size: 12px; }
+.hv-savings-goal__amounts strong { display: block; margin-top: 3px; color: var(--text); font-size: 13px; }
+.hv-savings-goal__progress { height: 7px; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
+.hv-savings-goal__progress span { display: block; height: 100%; border-radius: inherit; background: var(--primary); transition: width .2s ease; }
+.hv-savings-goal__foot { justify-content: space-between; gap: var(--s-2); margin-top: 8px; color: var(--text-muted); font-size: 11px; }
+.hv-savings-goal__foot > span:last-child { display: inline-flex; align-items: center; gap: 4px; }
+.hv-savings-goal__buttons { flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
+.hv-savings-history { display: grid; gap: 8px; margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border); font-size: 12px; }
+.hv-savings-history__row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.hv-savings-history__row > span { overflow-wrap: anywhere; color: var(--text-muted); }
+.hv-savings__form { display: grid; gap: var(--s-3); }
+.hv-savings__form > p { margin: 0; font-size: 13px; }
+
+@media (max-width: 420px) {
+  .hv-savings-goal__amounts { align-items: flex-start; }
+  .hv-savings-goal__foot { align-items: flex-start; flex-direction: column; }
+}

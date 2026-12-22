@@ -1,0 +1,102 @@
+.hv-recovery-layout {
+  display: grid;
+  grid-template-columns: minmax(250px, 310px) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--s-5);
+}
+.hv-recovery-sidebar, .hv-recovery-main { min-width: 0; }
+.hv-recovery-list { display: flex; flex-direction: column; gap: var(--s-2); }
+.hv-recovery-list__item {
+  width: 100%; padding: var(--s-3); display: flex; flex-direction: column; align-items: stretch; gap: var(--s-2);
+  border: 1px solid transparent; border-radius: var(--r-md); color: var(--text); background: transparent;
+  cursor: pointer; text-align: left; font: inherit;
+}
+.hv-recovery-list__item:hover { background: var(--surface-2); }
+.hv-recovery-list__item.is-selected { border-color: var(--primary); background: var(--primary-soft); }
+.hv-recovery-list__title { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.hv-recovery-list__meta { display: flex; align-items: center; gap: var(--s-2); color: var(--text-muted); font-size: 12px; }
+.hv-recovery-list .hv-task-progress { width: 100%; }
+.hv-recovery-privacy { display: flex; align-items: center; gap: 6px; margin-top: var(--s-4); color: var(--text-muted); font-size: 12px; }
+.hv-recovery-hero > .hv-card__body { display: flex; flex-direction: column; gap: var(--s-5); }
+.hv-recovery-hero__top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); }
+.hv-recovery-title { display: flex; align-items: flex-start; gap: var(--s-3); }
+.hv-recovery-title h2 { margin: 0; font-size: 21px; overflow-wrap: anywhere; }
+.hv-recovery-title__icon { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: var(--r-md); color: var(--primary); background: var(--primary-soft); }
+.hv-recovery-title__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-2); color: var(--text-muted); font-size: 12px; }
+.hv-recovery-description { margin: var(--s-3) 0 0 54px; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.hv-recovery-progress { display: flex; flex-direction: column; gap: var(--s-2); }
+.hv-recovery-progress__labels, .hv-recovery-progress__dates { display: flex; justify-content: space-between; gap: var(--s-3); color: var(--text-muted); font-size: 12px; }
+.hv-recovery-progress__labels strong { color: var(--primary); font-size: 16px; }
+.hv-recovery-progress__dates { font-size: 11px; }
+.hv-recovery-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-3); }
+.hv-recovery-metric { min-width: 0; padding: var(--s-3); border-radius: var(--r-md); background: var(--surface-2); }
+.hv-recovery-metric strong { display: block; font-size: 21px; line-height: 1.2; }
+.hv-recovery-metric strong small { margin-left: 3px; color: var(--text-muted); font-size: 11px; font-weight: 500; }
+.hv-recovery-metric span { display: block; margin-top: 5px; color: var(--text-muted); font-size: 11px; }
+.hv-recovery-motivation { padding: var(--s-3) var(--s-4); border-left: 3px solid var(--primary); border-radius: var(--r-sm); background: var(--primary-soft); }
+.hv-recovery-motivation strong { font-size: 12px; }
+.hv-recovery-motivation p { margin: 4px 0 0; color: var(--text-muted); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.hv-recovery-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.hv-recovery-archive { align-self: flex-start; margin-top: calc(-1 * var(--s-3)); }
+.hv-recovery-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-4); margin-top: var(--s-4); }
+.hv-recovery-columns > .hv-card { min-width: 0; }
+.hv-recovery-columns h2 { margin: 0; font-size: 15px; }
+.hv-recovery-milestones { display: flex; flex-direction: column; gap: var(--s-2); }
+.hv-recovery-milestones li { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--border); }
+.hv-recovery-milestones li > span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.hv-recovery-milestones strong { font-size: 13px; overflow-wrap: anywhere; }
+.hv-recovery-milestones small { color: var(--text-muted); font-size: 11px; }
+.hv-recovery-milestones__mark { width: 25px; height: 25px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--text-muted); background: var(--surface-2); }
+.hv-recovery-milestones li.is-completed .hv-recovery-milestones__mark { color: var(--success); background: var(--success-soft); }
+.hv-recovery-milestone-form { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; align-items: end; gap: var(--s-2); margin-top: var(--s-4); }
+.hv-recovery-note-form { display: flex; flex-direction: column; gap: var(--s-2); }
+.hv-recovery-note-form > div:last-child { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.hv-recovery-notes { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-4); }
+.hv-recovery-notes li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.hv-recovery-notes li > div:first-child { min-width: 0; }
+.hv-recovery-notes time, .hv-recovery-notes p { display: block; font-size: 12px; }
+.hv-recovery-notes time { color: var(--text-muted); }
+.hv-recovery-notes p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hv-recovery-notes__actions { display: flex; flex: none; gap: 2px; }
+.hv-recovery-note-empty { margin: var(--s-4) 0 0; font-size: 12px; }
+.hv-recovery-attempts { display: flex; flex-direction: column; gap: var(--s-4); }
+.hv-recovery-attempts li { display: flex; gap: var(--s-3); }
+.hv-recovery-attempts__dot { width: 10px; height: 10px; flex: none; margin-top: 5px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft); }
+.hv-recovery-attempts li > div { min-width: 0; }
+.hv-recovery-attempts__title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); font-size: 13px; }
+.hv-recovery-attempts p, .hv-recovery-attempts small { display: block; margin: 4px 0 0; color: var(--text-muted); font-size: 11px; }
+.hv-recovery-activity { display: flex; flex-direction: column; gap: var(--s-3); max-height: 360px; overflow: auto; }
+.hv-recovery-activity li { display: flex; align-items: flex-start; gap: var(--s-2); }
+.hv-recovery-activity li > span { width: 26px; height: 26px; flex: none; display: grid; place-items: center; border-radius: 50%; color: var(--success); background: var(--success-soft); }
+.hv-recovery-activity li.is-setback > span { color: var(--warning); background: var(--warning-soft); }
+.hv-recovery-activity li > div { display: flex; flex-direction: column; gap: 3px; }
+.hv-recovery-activity strong { font-size: 12px; }
+.hv-recovery-activity time, .hv-recovery-activity p { color: var(--text-muted); font-size: 11px; }
+.hv-recovery-activity p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.hv-recovery-encouragement { display: flex; align-items: center; gap: var(--s-2); color: var(--text-muted); font-size: 12px; }
+.hv-recovery-form { display: flex; flex-direction: column; gap: var(--s-4); }
+.hv-recovery-widget > .hv-card__body { display: flex; flex-direction: column; gap: var(--s-3); }
+.hv-recovery-widget__manage, .hv-recovery-widget__footer a { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+.hv-recovery-widget__summary { display: flex; flex-direction: column; gap: var(--s-2); }
+.hv-recovery-widget__summary > strong { font-size: 24px; line-height: 1; }
+.hv-recovery-widget__summary > span, .hv-recovery-widget__summary small { color: var(--text-muted); font-size: 11px; }
+.hv-recovery-widget__list { display: flex; flex-direction: column; gap: var(--s-2); }
+.hv-recovery-widget__list li { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.hv-recovery-widget__challenge { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 3px; }
+.hv-recovery-widget__challenge a { overflow: hidden; color: var(--text); font-size: 12px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.hv-recovery-widget__challenge small { overflow: hidden; color: var(--text-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.hv-recovery-widget__empty { padding: var(--s-2) 0; color: var(--text-muted); text-align: center; font-size: 12px; }
+.hv-recovery-widget__footer { display: flex; justify-content: flex-end; padding-top: var(--s-2); border-top: 1px solid var(--border); }
+
+@media (max-width: 900px) {
+  .hv-recovery-layout { grid-template-columns: 1fr; }
+  .hv-recovery-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+}
+@media (max-width: 600px) {
+  .hv-recovery-columns { grid-template-columns: 1fr; }
+  .hv-recovery-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hv-recovery-description { margin-left: 0; }
+  .hv-recovery-milestone-form { grid-template-columns: 64px minmax(0, 1fr); }
+  .hv-recovery-milestone-form > button { grid-column: 1 / -1; }
+  .hv-recovery-progress__dates { flex-direction: column; gap: 3px; }
+}

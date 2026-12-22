@@ -1,0 +1,122 @@
+.hv-daily-review {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.hv-daily-review__date {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  max-width: 430px;
+}
+
+.hv-daily-review__date .hv-field {
+  flex: 1;
+}
+
+.hv-daily-review__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(250px, 320px);
+  gap: 18px;
+  align-items: start;
+}
+
+.hv-daily-review__main,
+.hv-daily-review__form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.hv-daily-review__task-columns,
+.hv-daily-review__ratings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.hv-daily-review__task-columns h3 {
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.hv-daily-review__tasks,
+.hv-daily-review__history {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.hv-daily-review__tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hv-daily-review__tasks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.hv-daily-review__tasks li > span:nth-child(2) {
+  flex: 1;
+}
+
+.hv-daily-review__tasks svg {
+  flex: none;
+  color: var(--success);
+}
+
+.hv-daily-review__history li + li {
+  border-top: 1px solid var(--border);
+}
+
+.hv-daily-review__history button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  padding: 10px 4px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+
+.hv-daily-review__history button.active span:first-child {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.hv-daily-review__history button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.hv-daily-review__save {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+@media (max-width: 820px) {
+  .hv-daily-review__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 540px) {
+  .hv-daily-review__task-columns,
+  .hv-daily-review__ratings {
+    grid-template-columns: 1fr;
+  }
+
+  .hv-daily-review__date {
+    max-width: none;
+  }
+}

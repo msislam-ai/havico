@@ -1,0 +1,4 @@
+ALTER TABLE habits
+  ADD COLUMN description TEXT NULL AFTER name,
+  ADD COLUMN color VARCHAR(9) NULL AFTER category,
+  ADD COLUMN icon VARCHAR(40) NULL AFTER color;

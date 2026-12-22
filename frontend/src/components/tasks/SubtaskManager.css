@@ -1,0 +1,15 @@
+.hv-subtasks { border-top: 1px solid var(--border); margin-top: var(--s-3); padding-top: var(--s-3); }
+.hv-subtasks__summary { display: grid; gap: var(--s-2); color: var(--text-muted); font-size: 12px; }
+.hv-subtasks__list { display: grid; gap: var(--s-1); list-style: none; margin: var(--s-3) 0; padding: 0; }
+.hv-subtasks__list li { align-items: center; display: flex; gap: var(--s-2); min-width: 0; }
+.hv-subtasks__list li > span { flex: 1; overflow-wrap: anywhere; }
+.hv-subtasks__list .is-completed { color: var(--text-muted); text-decoration: line-through; }
+.hv-subtasks__actions { display: flex; flex: none; }
+.hv-subtasks__add, .hv-subtasks__edit { align-items: end; display: flex; gap: var(--s-2); }
+.hv-subtasks__add .hv-field, .hv-subtasks__edit .hv-field { flex: 1; min-width: 0; }
+.hv-subtasks__add .hv-field__label, .hv-subtasks__edit .hv-field__label { position: absolute; clip: rect(0, 0, 0, 0); }
+.hv-subtasks__edit { flex: 1; }
+@media (max-width: 560px) {
+  .hv-subtasks__add, .hv-subtasks__edit { align-items: stretch; }
+  .hv-subtasks__add > button, .hv-subtasks__edit > button { align-self: end; }
+}
