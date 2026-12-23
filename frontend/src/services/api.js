@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+import { auth, firebaseConfigured } from './firebase';
 
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -13,9 +13,34 @@ export class ApiError extends Error {
   }
 }
 
+async function authToken() {
+  if (auth?.currentUser) return auth.currentUser.getIdToken();
+  return firebaseConfigured ? null : 'local-demo-token';
+}
+
+const DATA_CHANGED_EVENT = 'havico:data-changed';
+
+function emitDataChange(method, path) {
+  if (typeof window === 'undefined' || method === 'GET') return;
+  window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail: { method, path } }));
+}
+
+export function subscribeDataChange(prefixes, listener) {
+  if (typeof window === 'undefined') return () => {};
+  const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  const handler = (event) => {
+    const path = event?.detail?.path || '';
+    if (list.some((prefix) => path.startsWith(prefix))) {
+      listener(event.detail);
+    }
+  };
+  window.addEventListener(DATA_CHANGED_EVENT, handler);
+  return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
+}
+
 async function request(method, path, body) {
   // The ID token is attached here; the server derives the user identity from it, never from the body.
-  const token = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+  const token = await authToken();
   let res;
   try {
     res = await fetch(`${BASE}${path}`, {
@@ -40,6 +65,7 @@ async function request(method, path, body) {
       requiresConfirmation: e?.requires_confirmation === true,
     });
   }
+  if (method !== 'GET') emitDataChange(method, path);
   return data;
 }
 
@@ -50,7 +76,7 @@ export const api = {
   patch: (path, body) => request('PATCH', path, body ?? {}),
   delete: (path, body) => request('DELETE', path, body),
   download: async (path) => {
-    const token = auth?.currentUser ? await auth.currentUser.getIdToken() : null;
+    const token = await authToken();
     let response;
     try {
       response = await fetch(`${BASE}${path}`, {

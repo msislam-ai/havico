@@ -6,11 +6,13 @@ import { api } from '../services/api';
 import { formatTaskDate } from '../utils/taskDates';
 import { formatDateTime } from '../utils/dateTime';
 import { useAuth } from '../context/AuthContext';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import TaskFormModal from '../components/tasks/TaskFormModal';
 import ProjectFormModal from '../components/projects/ProjectFormModal';
@@ -55,7 +57,7 @@ function ProjectTask({ task, busy, onEdit, onDelete, onStatusChange, onAddSubtas
     <article className={`hv-project-task ${completed ? 'is-completed' : ''}`}>
       <div className="hv-project-task__head">
         <div className="hv-project-task__main">
-          {completed ? <Check size={17} aria-hidden /> : <Circle size={17} aria-hidden />}
+          {completed ? <Check size={16} aria-hidden /> : <Circle size={16} aria-hidden />}
           <div>
             <h3>{task.title}</h3>
             {task.description && <p>{task.description}</p>}
@@ -255,7 +257,7 @@ export default function ProjectDetail() {
   );
 
   return (
-    <>
+    <div className="hv-project-page">
       {error ? (
         <Card><EmptyState icon={AlertTriangle} title="Couldn't load this project" text={error.message} action={<Button onClick={load}>Try again</Button>} /></Card>
       ) : !detail ? (
@@ -267,7 +269,7 @@ export default function ProjectDetail() {
               <Link to="/projects" className="hv-project-back">← All projects</Link>
               <div className="hv-project-detail-title">
                 <span style={{ backgroundColor: project.color || 'var(--primary)' }} aria-hidden />
-                <h1>{project.name}</h1>
+                <h1 className="hv-display">{project.name}</h1>
               </div>
               <div className="hv-project-detail-badges">
                 <Badge>{project.status.replace('_', ' ')}</Badge>
@@ -287,118 +289,117 @@ export default function ProjectDetail() {
           </div>
 
           <div className="hv-project-detail-grid">
-            <section className="hv-project-detail-main">
-              <Card className="hv-project-overview-card">
-                <CardHeader><h2>Project overview</h2></CardHeader>
-                <CardBody>
-                  {project.description ? <p className="hv-project-description">{project.description}</p> : <p className="hv-muted">No project description yet.</p>}
-                  <div className="hv-project-overview-meta">
-                    <span><strong>Start date</strong>{project.start_date ? formatTaskDate(project.start_date) : 'Not set'}</span>
-                    <span><strong>Deadline</strong>{project.deadline ? formatTaskDate(project.deadline) : 'Not set'}</span>
-                    <span><strong>Priority</strong>{project.priority}</span>
-                    <span><strong>Tasks</strong>{project.completed_tasks} / {project.task_count} complete</span>
+            <div className="hv-project-detail-main">
+              <Section title="Overview" ruled>
+                {project.description ? <p className="hv-project-description">{project.description}</p> : <p className="hv-muted" style={{ marginTop: 0 }}>No project description yet.</p>}
+                <div className="hv-project-overview-meta">
+                  <span><strong>Start date</strong>{project.start_date ? formatTaskDate(project.start_date) : 'Not set'}</span>
+                  <span><strong>Deadline</strong>{project.deadline ? formatTaskDate(project.deadline) : 'Not set'}</span>
+                  <span><strong>Priority</strong>{project.priority}</span>
+                  <span><strong>Tasks</strong>{project.completed_tasks} / {project.task_count} complete</span>
+                </div>
+                <div className="hv-project-progress">
+                  <div><strong>Overall progress</strong><span>{progress}%</span></div>
+                  <ProgressBar
+                    value={progress}
+                    max={100}
+                    tone={project.status === 'completed' ? 'success' : undefined}
+                    label={`${project.name} progress`}
+                  />
+                </div>
+                {project.deadline && (
+                  <div className="hv-project-deadline-info">
+                    <CalendarDays size={16} aria-hidden />
+                    <span>Deadline: {formatTaskDate(project.deadline)}</span>
                   </div>
-                  <div className="hv-project-progress">
-                    <div><strong>Overall progress</strong><span>{progress}%</span></div>
-                    <div className="hv-task-progress" role="progressbar" aria-label={`${project.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-                      <span style={{ width: `${progress}%` }} />
-                    </div>
-                  </div>
-                  {project.deadline && (
-                    <div className="hv-project-deadline-info">
-                      <CalendarDays size={16} aria-hidden />
-                      <span>Deadline: {formatTaskDate(project.deadline)}</span>
-                    </div>
-                  )}
-                </CardBody>
-              </Card>
+                )}
+              </Section>
 
-              <Card>
-                <CardHeader>
-                  <div><h2>Project tasks</h2><p className="hv-muted">Tasks use the same Havico task system and can have subtasks.</p></div>
-                  {project.status !== 'archived' && <Button variant="primary" size="sm" icon={Plus} onClick={() => { setEditingTask(null); setTaskModalOpen(true); }}>Add task</Button>}
-                </CardHeader>
-                <CardBody>
-                  {detail.tasks.length ? (
-                    <div className="hv-project-tasks">
-                      {detail.tasks.map((task) => (
-                        <ProjectTask
-                          key={task.id}
-                          task={task}
-                          busy={busyTaskId === task.id}
-                          onEdit={(item) => { setEditingTask(item); setTaskModalOpen(true); }}
-                          onDelete={(item) => setDeleting({ kind: 'task', record: item })}
-                          onStatusChange={changeTaskStatus}
-                          onAddSubtask={addSubtask}
-                          onToggleSubtask={toggleSubtask}
-                          onDeleteSubtask={deleteSubtask}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <EmptyState icon={Circle} title="No project tasks yet" text={project.status === 'archived' ? 'This archived project has no tasks.' : 'Add tasks to track progress and break work into subtasks.'} />
-                  )}
-                </CardBody>
-              </Card>
-            </section>
+              <Section
+                title="Project tasks"
+                subtitle="Tasks use the same Havico task system and support subtasks."
+                ruled
+                actions={project.status !== 'archived' ? (
+                  <Button variant="primary" size="sm" icon={Plus} onClick={() => { setEditingTask(null); setTaskModalOpen(true); }}>Add task</Button>
+                ) : null}
+              >
+                {detail.tasks.length ? (
+                  <div className="hv-project-tasks">
+                    {detail.tasks.map((task) => (
+                      <ProjectTask
+                        key={task.id}
+                        task={task}
+                        busy={busyTaskId === task.id}
+                        onEdit={(item) => { setEditingTask(item); setTaskModalOpen(true); }}
+                        onDelete={(item) => setDeleting({ kind: 'task', record: item })}
+                        onStatusChange={changeTaskStatus}
+                        onAddSubtask={addSubtask}
+                        onToggleSubtask={toggleSubtask}
+                        onDeleteSubtask={deleteSubtask}
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState icon={Circle} title="No project tasks yet" text={project.status === 'archived' ? 'This archived project has no tasks.' : 'Add tasks to track progress and break work into subtasks.'} />
+                )}
+              </Section>
+            </div>
 
             <aside className="hv-project-detail-side">
-              <Card>
-                <CardHeader>
-                  <div><h2>Milestones</h2><p className="hv-muted">{upcomingMilestones.length} remaining</p></div>
-                  {project.status !== 'archived' && <Button variant="ghost" size="sm" icon={Plus} onClick={() => { setEditingMilestone(null); setMilestoneModalOpen(true); }}>Add</Button>}
-                </CardHeader>
-                <CardBody>
-                  {detail.milestones.length ? (
-                    <ul className="hv-project-milestones">
-                      {detail.milestones.map((milestone) => (
-                        <li key={milestone.id} className={milestone.completed ? 'is-completed' : ''}>
-                          <button
-                            type="button"
-                            className="hv-project-milestone__check"
-                            onClick={() => toggleMilestone(milestone)}
-                            disabled={saving || project.status === 'archived'}
-                            aria-label={milestone.completed ? `Reopen ${milestone.title}` : `Complete ${milestone.title}`}
-                          >
-                            {milestone.completed ? <Check size={15} aria-hidden /> : <Circle size={15} aria-hidden />}
-                          </button>
-                          <span><strong>{milestone.title}</strong><small>{milestone.due_date ? formatTaskDate(milestone.due_date) : 'No deadline'}</small></span>
-                          {project.status !== 'archived' && (
-                            <>
-                              <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingMilestone(milestone); setMilestoneModalOpen(true); }} aria-label={`Edit ${milestone.title}`}><Pencil size={14} aria-hidden /></Button>
-                              <Button variant="ghost" size="sm" iconOnly onClick={() => setDeleting({ kind: 'milestone', record: milestone })} aria-label={`Delete ${milestone.title}`}><Trash2 size={14} aria-hidden /></Button>
-                            </>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p className="hv-project-empty">Add milestones to make key deadlines visible.</p>
-                  )}
-                </CardBody>
-              </Card>
+              <Section
+                title="Milestones"
+                subtitle={`${upcomingMilestones.length} remaining`}
+                ruled
+                actions={project.status !== 'archived' ? (
+                  <Button variant="ghost" size="sm" icon={Plus} onClick={() => { setEditingMilestone(null); setMilestoneModalOpen(true); }}>Add</Button>
+                ) : null}
+              >
+                {detail.milestones.length ? (
+                  <ul className="hv-project-milestones">
+                    {detail.milestones.map((milestone) => (
+                      <li key={milestone.id} className={milestone.completed ? 'is-completed' : ''}>
+                        <button
+                          type="button"
+                          className="hv-project-milestone__check"
+                          onClick={() => toggleMilestone(milestone)}
+                          disabled={saving || project.status === 'archived'}
+                          aria-label={milestone.completed ? `Reopen ${milestone.title}` : `Complete ${milestone.title}`}
+                        >
+                          {milestone.completed ? <Check size={14} aria-hidden /> : <Circle size={14} aria-hidden />}
+                        </button>
+                        <span><strong>{milestone.title}</strong><small>{milestone.due_date ? formatTaskDate(milestone.due_date) : 'No deadline'}</small></span>
+                        {project.status !== 'archived' && (
+                          <>
+                            <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingMilestone(milestone); setMilestoneModalOpen(true); }} aria-label={`Edit ${milestone.title}`}><Pencil size={14} aria-hidden /></Button>
+                            <Button variant="ghost" size="sm" iconOnly onClick={() => setDeleting({ kind: 'milestone', record: milestone })} aria-label={`Delete ${milestone.title}`}><Trash2 size={14} aria-hidden /></Button>
+                          </>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="hv-project-empty">Add milestones to make key deadlines visible.</p>
+                )}
+              </Section>
 
-              <Card>
-                <CardHeader><h2>Activity history</h2></CardHeader>
-                <CardBody>
-                  {detail.activity.length ? (
-                    <ol className="hv-project-activity">
-                      {detail.activity.map((activity) => (
-                        <li key={activity.id}>
-                          <span className="hv-project-activity__icon"><Clock3 size={14} aria-hidden /></span>
-                          <div>
-                            <strong>{ACTIVITY_LABELS[activity.action] || 'Project activity'}</strong>
-                            <p>{activity.summary}</p>
-                            <time dateTime={activity.created_at}>{formatActivityDate(activity.created_at, profile.user.timezone)}</time>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p className="hv-project-empty">Project activity will appear here.</p>
-                  )}
-                </CardBody>
-              </Card>
+              <Section title="Activity history" ruled>
+                {detail.activity.length ? (
+                  <ol className="hv-project-activity">
+                    {detail.activity.map((activity) => (
+                      <li key={activity.id}>
+                        <span className="hv-project-activity__icon"><Clock3 size={13} aria-hidden /></span>
+                        <div>
+                          <strong>{ACTIVITY_LABELS[activity.action] || 'Project activity'}</strong>
+                          <p>{activity.summary}</p>
+                          <time dateTime={activity.created_at}>{formatActivityDate(activity.created_at, profile.user.timezone)}</time>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p className="hv-project-empty">Project activity will appear here.</p>
+                )}
+              </Section>
             </aside>
           </div>
         </>
@@ -414,6 +415,7 @@ export default function ProjectDetail() {
         lockProject
         onSave={saveTask}
         saving={saving}
+        timeZone={profile.user.timezone}
       />
       <ProjectMilestoneModal
         open={milestoneModalOpen}
@@ -444,6 +446,6 @@ export default function ProjectDetail() {
         }}
         onCancel={() => setDeleting(null)}
       />
-    </>
+    </div>
   );
 }

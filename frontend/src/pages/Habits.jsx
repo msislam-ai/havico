@@ -6,14 +6,20 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { localDateString, formatTaskDate } from '../utils/taskDates';
 import { HABIT_ICONS } from '../utils/habitOptions';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import { MetricStrip, Metric } from '../components/ui/MetricStrip';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import HabitFormModal from '../components/habits/HabitFormModal';
+import HintBanner from '../components/ui/HintBanner';
+import './Habits.css';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -38,10 +44,15 @@ function scheduleLabel(habit) {
 function HabitCard({ habit, todayHabit, busy, onEdit, onArchive, onDelete, onToggle }) {
   const Icon = HABIT_ICONS[habit.icon] || HABIT_ICONS.target;
   const isWeekly = habit.frequency === 'weekly';
+  const weeklyDone = habit.stats?.current_week_completed || 0;
   return (
-    <article id={`habit-${habit.id}`} className="hv-habit-card" style={{ '--habit-color': habit.color || 'var(--primary)' }}>
+    <article
+      id={`habit-${habit.id}`}
+      className="hv-habit-card"
+      style={{ '--habit-color': habit.color || 'var(--primary)' }}
+    >
       <div className="hv-habit-card__top">
-        <span className="hv-habit-card__icon"><Icon size={20} aria-hidden /></span>
+        <span className="hv-habit-card__icon"><Icon size={19} aria-hidden /></span>
         <div className="hv-habit-card__identity">
           <h3>{habit.name}</h3>
           <span>{scheduleLabel(habit)}{habit.category ? ` · ${habit.category}` : ''}</span>
@@ -61,17 +72,20 @@ function HabitCard({ habit, todayHabit, busy, onEdit, onArchive, onDelete, onTog
       </div>
       {habit.description && <p className="hv-habit-card__description">{habit.description}</p>}
       <div className="hv-habit-card__stats">
-        <div><Flame size={15} aria-hidden /><strong>{habit.stats?.current_streak || 0}</strong><span>current streak</span></div>
-        <div><strong>{habit.stats?.longest_streak || 0}</strong><span>best streak</span></div>
-        <div><strong>{habit.stats?.total_completed_days || 0}</strong><span>completed days</span></div>
-        <div><strong>{habit.stats?.completion_rate || 0}%</strong><span>consistency</span></div>
+        <div><strong><Flame size={14} aria-hidden />{habit.stats?.current_streak || 0}</strong><span>Current streak</span></div>
+        <div><strong>{habit.stats?.longest_streak || 0}</strong><span>Best streak</span></div>
+        <div><strong>{habit.stats?.total_completed_days || 0}</strong><span>Check-ins</span></div>
+        <div><strong>{habit.stats?.completion_rate || 0}%</strong><span>Consistency</span></div>
       </div>
       {isWeekly && (
         <div className="hv-habit-card__weekly">
-          <span>This week: {habit.stats?.current_week_completed || 0} / {habit.weekly_target}</span>
-          <div className="hv-task-progress" role="progressbar" aria-label={`${habit.name} weekly goal`} aria-valuemin={0} aria-valuemax={habit.weekly_target} aria-valuenow={Math.min(habit.stats?.current_week_completed || 0, habit.weekly_target)}>
-            <span style={{ width: `${Math.min(100, ((habit.stats?.current_week_completed || 0) / habit.weekly_target) * 100)}%` }} />
-          </div>
+          <span>This week: {weeklyDone} / {habit.weekly_target}</span>
+          <ProgressBar
+            value={Math.min(weeklyDone, habit.weekly_target)}
+            max={habit.weekly_target}
+            size="sm"
+            label={`${habit.name} weekly goal`}
+          />
         </div>
       )}
       <div className="hv-habit-card__actions">
@@ -79,8 +93,8 @@ function HabitCard({ habit, todayHabit, busy, onEdit, onArchive, onDelete, onTog
           <Button size="sm" icon={RotateCcw} disabled={busy} onClick={() => onArchive(habit, false)}>Restore</Button>
         ) : (
           <>
-            <Button size="sm" icon={Pencil} disabled={busy} onClick={() => onEdit(habit)}>Edit</Button>
-            <Button size="sm" icon={Archive} disabled={busy} onClick={() => onArchive(habit, true)}>Archive</Button>
+            <Button size="sm" variant="ghost" icon={Pencil} disabled={busy} onClick={() => onEdit(habit)}>Edit</Button>
+            <Button size="sm" variant="ghost" icon={Archive} disabled={busy} onClick={() => onArchive(habit, true)}>Archive</Button>
           </>
         )}
         <Button size="sm" variant="ghost" icon={Trash2} disabled={busy} onClick={() => onDelete(habit)} aria-label={`Delete ${habit.name}`}>Delete</Button>
@@ -148,6 +162,8 @@ export default function Habits() {
   }, [history]);
   const selectedHistory = checkInsByDate.get(selectedDate) || [];
   const days = monthDays(month);
+  const activeCount = useMemo(() => (habits || []).filter((h) => !h.archived).length, [habits]);
+  const archivedCount = useMemo(() => (habits || []).filter((h) => h.archived).length, [habits]);
   const visibleHabits = useMemo(() => (habits || []).filter((habit) => habit.archived === showArchived), [habits, showArchived]);
 
   useEffect(() => {
@@ -242,16 +258,23 @@ export default function Habits() {
   };
 
   const progressMax = Math.max(1, ...(stats?.weekly_progress || []).map((day) => day.completed));
+  const monthLabel = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
 
   return (
     <>
       <div className="hv-page-head">
         <div>
-          <h1>Habits</h1>
+          <h1 className="hv-display">Habits</h1>
           <p>Build consistency, one check-in at a time.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={openCreate}>Create habit</Button>
       </div>
+
+      <HintBanner
+        id="habits-intro"
+        title="Rest days never break your streak"
+        text="Habits are only counted on the days you schedule them. Archive paused habits to preserve their full history without cluttering Today."
+      />
 
       {error ? (
         <Card>
@@ -259,69 +282,90 @@ export default function Habits() {
         </Card>
       ) : !habits || !today || !stats || !history ? (
         <div className="hv-habit-page" aria-busy="true">
-          <div className="hv-habit-summary">{[0, 1, 2, 3].map((n) => <Card key={n}><CardBody><Skeleton height={48} /></CardBody></Card>)}</div>
-          <Skeleton height={220} />
-          <Skeleton height={260} />
+          <Skeleton height={80} />
+          <Skeleton height={200} />
+          <Skeleton height={240} />
         </div>
       ) : (
         <div className="hv-habit-page">
-          <div className="hv-habit-summary" role="group" aria-label="Habit overview">
-            <Card><CardBody><strong>{today.completed}<span> / {today.total}</span></strong><span>Today's progress</span></CardBody></Card>
-            <Card><CardBody><strong>{stats.total_habits}</strong><span>Active habits</span></CardBody></Card>
-            <Card><CardBody><strong>{stats.total_completed_days}</strong><span>Total check-ins</span></CardBody></Card>
-            <Card><CardBody><strong>{stats.consistency}%</strong><span>Overall consistency</span></CardBody></Card>
-          </div>
+          <MetricStrip label="Habit overview">
+            <Metric label="Today's progress" value={`${today.completed} / ${today.total}`} sub={`${today.completion_percentage}% complete`} tone={today.completion_percentage === 100 && today.total > 0 ? 'success' : 'primary'} />
+            <Metric label="Active habits" value={stats.total_habits} />
+            <Metric label="Total check-ins" value={stats.total_completed_days} />
+            <Metric label="Overall consistency" value={`${stats.consistency}%`} />
+          </MetricStrip>
 
-          <Card className="hv-habit-today">
-            <CardHeader>
-              <div><h2>Today's checklist</h2><p>{today.completion_percentage}% complete</p></div>
-              <div className="hv-habit-today__progress" role="progressbar" aria-label="Today's habit completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={today.completion_percentage}>
-                <span style={{ width: `${today.completion_percentage}%` }} />
+          <Section
+            title="Today's checklist"
+            subtitle={today.habits.length ? `${today.completed} of ${today.total} scheduled habits complete` : 'Nothing scheduled for today'}
+            ruled
+            actions={today.habits.length ? (
+              <div className="hv-habit-today-progress">
+                <ProgressBar value={today.completion_percentage} max={100} tone="success" label="Today's habit completion" />
+                <span className="hv-habit-today-progress__pct">{today.completion_percentage}%</span>
               </div>
-            </CardHeader>
-            <CardBody>
-              {today.habits.length ? (
-                <div className="hv-habit-checklist">
-                  {today.habits.map((habit) => {
-                    const Icon = HABIT_ICONS[habit.icon] || HABIT_ICONS.target;
-                    return (
-                      <article key={habit.id} className={`hv-habit-check ${habit.completed ? 'is-completed' : ''}`}>
-                        <button
-                          type="button"
-                          className="hv-habit-check__toggle"
-                          style={{ '--habit-color': habit.color || 'var(--primary)' }}
-                          aria-label={`${habit.completed ? 'Undo' : 'Complete'} ${habit.name}`}
-                          aria-pressed={habit.completed}
-                          disabled={busyId === habit.id}
-                          onClick={() => toggleCheckIn(habit)}
-                        >
-                          {habit.completed && <Check size={16} aria-hidden />}
-                        </button>
-                        <Icon size={19} style={{ color: habit.color || undefined }} aria-hidden />
-                        <div className="hv-habit-check__details">
-                          <strong>{habit.name}</strong>
-                          <span>{habit.frequency === 'weekly'
-                            ? `${habit.week_completed} of ${habit.weekly_target} this week`
-                            : habit.category || scheduleLabel(habit)}</span>
-                        </div>
-                        {habit.stats.current_streak > 0 && (
-                          <Badge><Flame size={13} aria-hidden /> {habit.stats.current_streak} {habit.frequency === 'weekly' ? 'week' : 'day'} streak</Badge>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              ) : (
-                <EmptyState icon={Check} title="Nothing scheduled today" text="Add a daily, selected-day, or weekly habit to start tracking." action={<Button variant="primary" icon={Plus} onClick={openCreate}>Create a habit</Button>} />
-              )}
-            </CardBody>
-          </Card>
+            ) : null}
+          >
+            {today.habits.length ? (
+              <div className="hv-habit-checklist">
+                {today.habits.map((habit) => {
+                  const Icon = HABIT_ICONS[habit.icon] || HABIT_ICONS.target;
+                  return (
+                    <article
+                      key={habit.id}
+                      className={`hv-habit-check ${habit.completed ? 'is-completed' : ''}`}
+                      style={{ '--habit-color': habit.color || 'var(--primary)' }}
+                    >
+                      <button
+                        type="button"
+                        className="hv-habit-check__toggle"
+                        aria-label={`${habit.completed ? 'Undo' : 'Complete'} ${habit.name}`}
+                        aria-pressed={habit.completed}
+                        disabled={busyId === habit.id}
+                        onClick={() => toggleCheckIn(habit)}
+                      >
+                        {habit.completed && <Check size={14} aria-hidden />}
+                      </button>
+                      <span className="hv-habit-check__icon"><Icon size={18} aria-hidden /></span>
+                      <div className="hv-habit-check__details">
+                        <strong>{habit.name}</strong>
+                        <span>{habit.frequency === 'weekly'
+                          ? `${habit.week_completed} of ${habit.weekly_target} this week`
+                          : habit.category || scheduleLabel(habit)}</span>
+                      </div>
+                      {habit.stats.current_streak > 0 && (
+                        <Badge tone="warning"><Flame size={12} aria-hidden /> {habit.stats.current_streak} {habit.frequency === 'weekly' ? 'wk' : 'd'}</Badge>
+                      )}
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <EmptyState
+                icon={Check}
+                title="Nothing scheduled today"
+                text="Add a daily, selected-day, or weekly habit to start tracking."
+                action={<Button variant="primary" icon={Plus} onClick={openCreate}>Create a habit</Button>}
+              />
+            )}
+          </Section>
 
-          <section className="hv-habit-section">
-            <div className="hv-habit-section__heading">
-              <div><h2>{showArchived ? 'Archived habits' : 'Your habits'}</h2><p>{visibleHabits.length} {visibleHabits.length === 1 ? 'habit' : 'habits'}</p></div>
-              <Button onClick={() => setShowArchived((value) => !value)}>{showArchived ? 'Show active' : 'Show archived'}</Button>
-            </div>
+          <Section
+            title={showArchived ? 'Archived habits' : 'Your habits'}
+            subtitle={`${visibleHabits.length} ${visibleHabits.length === 1 ? 'habit' : 'habits'}`}
+            ruled
+            actions={(
+              <SegmentedTabs
+                label="Habit collection"
+                value={showArchived ? 'archived' : 'active'}
+                onChange={(val) => setShowArchived(val === 'archived')}
+                tabs={[
+                  { value: 'active', label: 'Active', count: activeCount },
+                  { value: 'archived', label: 'Archived', count: archivedCount },
+                ]}
+              />
+            )}
+          >
             {visibleHabits.length ? (
               <div className="hv-habit-grid">
                 {visibleHabits.map((habit) => {
@@ -341,60 +385,69 @@ export default function Habits() {
                 })}
               </div>
             ) : (
-              <Card><CardBody><EmptyState
+              <EmptyState
                 icon={showArchived ? Archive : Flame}
                 title={showArchived ? 'No archived habits' : 'No habits yet'}
                 text={showArchived ? 'Habits you archive will be kept here with their history.' : 'Create your first habit and build a streak.'}
                 action={!showArchived ? <Button variant="primary" icon={Plus} onClick={openCreate}>Create a habit</Button> : undefined}
-              /></CardBody></Card>
+              />
             )}
-          </section>
+          </Section>
 
           <div className="hv-habit-insights">
-            <Card>
-              <CardHeader><h2>Weekly progress</h2></CardHeader>
-              <CardBody>
-                <div className="hv-habit-week-chart" role="img" aria-label="Daily habit check-ins over the last seven days">
-                  {stats.weekly_progress.map((day) => (
-                    <div className="hv-habit-week-chart__item" key={day.date} title={`${day.completed} check-ins`}>
-                      <strong>{day.completed}</strong>
-                      <div><span style={{ height: `${Math.max(4, (day.completed / progressMax) * 100)}%` }} /></div>
-                      <small>{new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day.date}T00:00:00Z`))}</small>
+            <Section title="Weekly progress" subtitle="Last 7 days" ruled>
+              <div className="hv-habit-week-chart" role="img" aria-label="Daily habit check-ins over the last seven days">
+                {stats.weekly_progress.map((day) => (
+                  <div className="hv-habit-week-chart__item" key={day.date} title={`${day.completed} check-ins`}>
+                    <strong>{day.completed}</strong>
+                    <div className="hv-habit-week-chart__bar">
+                      <span style={{ height: `${Math.max(4, (day.completed / progressMax) * 100)}%` }} />
                     </div>
+                    <small>{new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day.date}T00:00:00Z`))}</small>
+                  </div>
+                ))}
+              </div>
+              <p className="hv-muted hv-habit-insight-note">Bars show completed check-ins per day. Weekly-goal streaks count consecutive weeks meeting their target.</p>
+            </Section>
+
+            <Section
+              title="Best performing"
+              ruled
+              actions={(
+                <Field
+                  label="Month history"
+                  className="hv-habit-month-picker"
+                  type="month"
+                  value={month}
+                  onChange={(event) => {
+                    setMonth(event.target.value);
+                    setSelectedDate(`${event.target.value}-01`);
+                  }}
+                />
+              )}
+            >
+              {stats.best_habits.length ? (
+                <ol className="hv-habit-best-list">
+                  {stats.best_habits.map((habit) => (
+                    <li key={habit.id}>
+                      <span><strong>{habit.name}</strong><small>{habit.stats.total_completed_days} check-ins</small></span>
+                      <Badge tone="success">{habit.stats.completion_rate}%</Badge>
+                    </li>
                   ))}
-                </div>
-                <p className="hv-muted hv-habit-insight-note">Bars show completed habit check-ins per day. Weekly-goal streaks count consecutive weeks meeting their target.</p>
-              </CardBody>
-            </Card>
-            <Card>
-              <CardHeader>
-                <h2>Best performing</h2>
-                <Field label="Month history" className="hv-habit-month-picker" type="month" value={month} onChange={(event) => {
-                  setMonth(event.target.value);
-                  setSelectedDate(`${event.target.value}-01`);
-                }} />
-              </CardHeader>
-              <CardBody>
-                {stats.best_habits.length ? (
-                  <ol className="hv-habit-best-list">
-                    {stats.best_habits.map((habit) => (
-                      <li key={habit.id}>
-                        <span><strong>{habit.name}</strong><small>{habit.stats.total_completed_days} check-ins</small></span>
-                        <Badge tone="success">{habit.stats.completion_rate}%</Badge>
-                      </li>
-                    ))}
-                  </ol>
-                ) : <p className="hv-muted">Create a habit to see your consistency highlights.</p>}
-              </CardBody>
-            </Card>
+                </ol>
+              ) : (
+                <p className="hv-muted">Create a habit to see your consistency highlights.</p>
+              )}
+            </Section>
           </div>
 
-          <Card className="hv-habit-history">
-            <CardHeader>
-              <div><h2>Monthly history</h2><p>Choose a day to see its check-ins.</p></div>
-              <strong>{new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`))}</strong>
-            </CardHeader>
-            <CardBody>
+          <Section
+            title="Monthly history"
+            subtitle="Choose a day to review or undo check-ins."
+            ruled
+            actions={<span className="hv-muted" style={{ fontSize: 'var(--t-sm)', fontWeight: 500 }}>{monthLabel}</span>}
+          >
+            <div className="hv-habit-history-grid">
               <div className="hv-habit-calendar" role="group" aria-label="Monthly habit completion calendar">
                 {WEEKDAYS.map((day) => <span className="hv-habit-calendar__weekday" key={day}>{day}</span>)}
                 {days.map((day) => {
@@ -426,17 +479,19 @@ export default function Habits() {
                       <li key={item.id}>
                         <span className="hv-habit-history__entry">
                           <span style={{ backgroundColor: item.color || 'var(--primary)' }} />
-                          {item.name}
+                          <span>{item.name}</span>
                           {!habitById.has(String(item.habit_id)) && <Badge>Archived</Badge>}
                         </span>
                         <Button size="sm" variant="ghost" disabled={busyId === item.habit_id} onClick={() => undoHistory(item)}>Undo</Button>
                       </li>
                     ))}
                   </ul>
-                ) : <p className="hv-muted">No check-ins recorded for this day.</p>}
+                ) : (
+                  <p className="hv-muted" style={{ margin: 0, fontSize: 'var(--t-sm)' }}>No check-ins recorded for this day.</p>
+                )}
               </div>
-            </CardBody>
-          </Card>
+            </div>
+          </Section>
         </div>
       )}
 

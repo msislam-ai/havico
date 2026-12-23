@@ -34,7 +34,7 @@ export function ProtectedRoute({ allowUnonboarded = false }) {
   const { firebaseConfigured, firebaseUser, profile, profileError, authReady, reloadProfile, logout } = useAuth();
   const location = useLocation();
 
-  if (!firebaseConfigured) return <SetupNeeded />;
+  if (!firebaseConfigured && !firebaseUser) return <SetupNeeded />;
   if (!authReady) return <Splash />;
   if (!firebaseUser) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
 
@@ -66,7 +66,7 @@ export function ProtectedRoute({ allowUnonboarded = false }) {
 /** Login / register / forgot-password: bounce signed-in users to the app. */
 export function GuestRoute() {
   const { firebaseConfigured, firebaseUser, authReady } = useAuth();
-  if (!firebaseConfigured) return <SetupNeeded />;
+  if (!firebaseConfigured && !firebaseUser) return <SetupNeeded />;
   if (!authReady) return <Splash />;
   if (firebaseUser) return <Navigate to="/dashboard" replace />;
   return <Outlet />;

@@ -14,13 +14,13 @@ import TaskItem from '@tiptap/extension-task-item';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
-import { Card, CardBody } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Field from '../components/ui/Field';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
 import Badge from '../components/ui/Badge';
-import { ConfirmDialog } from '../components/ui/Modal';
+import Modal, { ConfirmDialog } from '../components/ui/Modal';
+import HintBanner from '../components/ui/HintBanner';
 import './Notes.css';
 
 function plainText(html = '') {
@@ -76,6 +76,9 @@ function NoteEditor({ note, userId, onSaved, onConflict }) {
   const [saveState, setSaveState] = useState('saved');
   const [recoveryDraft, setRecoveryDraft] = useState(null);
   const [conflictNote, setConflictNote] = useState(null);
+  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkError, setLinkError] = useState('');
   const versionRef = useRef(note.content_version);
   const pendingRef = useRef(null);
   const savingRef = useRef(false);
@@ -385,15 +388,62 @@ function NoteEditor({ note, userId, onSaved, onConflict }) {
           disabled={!editor}
           onClick={() => {
             const previous = editor?.getAttributes('link').href || '';
-            const href = window.prompt('Enter a URL', previous);
-            if (href === null) return;
-            if (!href) editor?.chain().focus().extendMarkRange('link').unsetLink().run();
-            else editor?.chain().focus().extendMarkRange('link').setLink({ href }).run();
+            setLinkUrl(previous);
+            setLinkError('');
+            setLinkModalOpen(true);
           }}
         ><LinkIcon size={16} aria-hidden /></ToolbarButton>
       </div>
       <EditorContent editor={editor} />
       <p className="hv-note-writing__hint">Changes save automatically. Your draft is retained in this browser session if saving fails.</p>
+      <Modal
+        open={linkModalOpen}
+        title="Add or edit link"
+        onClose={() => setLinkModalOpen(false)}
+        actions={(
+          <>
+            <Button onClick={() => setLinkModalOpen(false)}>Cancel</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                const trimmed = linkUrl.trim();
+                if (!trimmed) {
+                  editor?.chain().focus().extendMarkRange('link').unsetLink().run();
+                  setLinkModalOpen(false);
+                  return;
+                }
+                try {
+                  const parsed = new URL(trimmed);
+                  if (!['http:', 'https:', 'mailto:'].includes(parsed.protocol)) {
+                    setLinkError('Use an http://, https://, or mailto: URL.');
+                    return;
+                  }
+                } catch {
+                  setLinkError('Enter a valid URL (e.g. https://example.com).');
+                  return;
+                }
+                editor?.chain().focus().extendMarkRange('link').setLink({ href: trimmed }).run();
+                setLinkModalOpen(false);
+              }}
+            >
+              {linkUrl.trim() ? 'Apply link' : 'Remove link'}
+            </Button>
+          </>
+        )}
+      >
+        <Field
+          label="URL"
+          type="url"
+          placeholder="https://example.com"
+          value={linkUrl}
+          error={linkError}
+          onChange={(event) => {
+            setLinkUrl(event.target.value);
+            if (linkError) setLinkError('');
+          }}
+          hint="Leave blank to remove an existing link."
+        />
+      </Modal>
     </section>
   );
 }
@@ -416,6 +466,9 @@ export default function Notes() {
   const [error, setError] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [confirmFolderDelete, setConfirmFolderDelete] = useState(null);
+  const [folderModal, setFolderModal] = useState(null);
+  const [folderName, setFolderName] = useState('');
+  const [folderError, setFolderError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const loadNotes = useCallback(async () => {
@@ -529,27 +582,44 @@ export default function Notes() {
     }
   };
 
-  const createFolder = async () => {
-    const name = window.prompt('Folder name');
-    if (!name?.trim()) return;
-    try {
-      await api.post('/notes/folders', { name: name.trim() });
-      await loadNotes();
-      toast.success('Folder created.');
-    } catch (err) {
-      toast.error(err.message);
-    }
+  const createFolder = () => {
+    setFolderName('');
+    setFolderError('');
+    setFolderModal({ mode: 'create', folder: null });
   };
 
-  const renameFolder = async (folder) => {
-    const name = window.prompt('Folder name', folder.name);
-    if (!name?.trim() || name.trim() === folder.name) return;
+  const renameFolder = (folder) => {
+    setFolderName(folder.name);
+    setFolderError('');
+    setFolderModal({ mode: 'rename', folder });
+  };
+
+  const submitFolderModal = async (event) => {
+    event?.preventDefault();
+    const trimmed = folderName.trim();
+    if (!trimmed) {
+      setFolderError('Enter a folder name.');
+      return;
+    }
+    if (folderModal?.mode === 'rename' && trimmed === folderModal.folder.name) {
+      setFolderModal(null);
+      return;
+    }
+    setBusy(true);
     try {
-      await api.patch(`/notes/folders/${folder.id}`, { name: name.trim() });
+      if (folderModal?.mode === 'rename') {
+        await api.patch(`/notes/folders/${folderModal.folder.id}`, { name: trimmed });
+        toast.success('Folder renamed.');
+      } else {
+        await api.post('/notes/folders', { name: trimmed });
+        toast.success('Folder created.');
+      }
+      setFolderModal(null);
       await loadNotes();
-      toast.success('Folder renamed.');
     } catch (err) {
       toast.error(err.message);
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -572,21 +642,28 @@ export default function Notes() {
   );
 
   return (
-    <>
+    <div className="hv-notes-page">
       <div className="hv-page-head hv-notes-head">
         <div>
-          <h1>Notes & Knowledge</h1>
+          <h1 className="hv-display">Notes &amp; Knowledge</h1>
           <p>Capture ideas, organize knowledge, and keep your work connected.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={createNote} loading={busy}>New note</Button>
       </div>
+
+      <HintBanner
+        id="notes-intro"
+        title="Safe autosave and linked context"
+        text="Drafts save automatically while you write. Pin important notes to keep them handy, or link a note to a task, project, goal, or exam."
+      />
+
       {error ? (
-        <Card><CardBody><EmptyState title="Couldn't load your notes" text={error.message} action={<Button variant="primary" onClick={loadNotes}>Try again</Button>} /></CardBody></Card>
+        <div className="hv-notes-workspace"><EmptyState title="Couldn't load your notes" text={error.message} action={<Button variant="primary" onClick={loadNotes}>Try again</Button>} /></div>
       ) : !notes ? (
-        <div className="hv-notes-layout"><Card><CardBody><Skeleton height={400} /></CardBody></Card><Card><CardBody><Skeleton height={400} /></CardBody></Card></div>
+        <div className="hv-notes-layout"><Skeleton height={420} /><Skeleton height={420} /></div>
       ) : (
         <div className="hv-notes-layout">
-          <Card className="hv-notes-browser">
+          <aside className="hv-notes-browser" aria-label="Note browser">
             <div className="hv-notes-browser__search">
               <Search size={16} aria-hidden />
               <label className="hv-sr-only" htmlFor="note-search">Search notes</label>
@@ -656,17 +733,15 @@ export default function Notes() {
                 </button>
               )) : <p className="hv-notes-browser__empty">{search ? 'No matching notes.' : 'No notes here yet.'}</p>}
             </div>
-          </Card>
+          </aside>
 
-          <Card className="hv-notes-workspace">
+          <main className="hv-notes-workspace">
             {!selectedNote ? (
-              <CardBody>
-                <EmptyState
-                  title="Your ideas, in one place"
-                  text="Choose a note to continue writing, or start a fresh note."
-                  action={<Button variant="primary" icon={Plus} onClick={createNote}>Create a note</Button>}
-                />
-              </CardBody>
+              <EmptyState
+                title="Your ideas, in one place"
+                text="Choose a note to continue writing, or start a fresh note."
+                action={<Button variant="primary" icon={Plus} onClick={createNote}>Create a note</Button>}
+              />
             ) : (
               <>
                 {!selectedIsInList && selectedNote.archived && <div className="hv-note-archived-banner"><Archive size={16} /> Archived note</div>}
@@ -681,7 +756,7 @@ export default function Notes() {
                     <Button size="sm" variant="ghost" icon={X} aria-label="Delete note" onClick={() => setConfirmDelete(selectedNote)} />
                   </div>
                 </div>
-                {selectedNote.category && <Badge>{selectedNote.category}</Badge>}
+                {selectedNote.category && <div style={{ marginBottom: 'var(--s-2)' }}><Badge>{selectedNote.category}</Badge></div>}
                 <NoteEditor
                   key={selectedNote.id}
                   note={selectedNote}
@@ -691,7 +766,7 @@ export default function Notes() {
                 />
               </>
             )}
-          </Card>
+          </main>
         </div>
       )}
       <ConfirmDialog
@@ -712,6 +787,32 @@ export default function Notes() {
         onCancel={() => setConfirmFolderDelete(null)}
         onConfirm={deleteFolder}
       />
-    </>
+      <Modal
+        open={Boolean(folderModal)}
+        title={folderModal?.mode === 'rename' ? 'Rename folder' : 'Create folder'}
+        onClose={() => setFolderModal(null)}
+        actions={(
+          <>
+            <Button onClick={() => setFolderModal(null)} disabled={busy}>Cancel</Button>
+            <Button variant="primary" loading={busy} onClick={submitFolderModal}>
+              {folderModal?.mode === 'rename' ? 'Save name' : 'Create folder'}
+            </Button>
+          </>
+        )}
+      >
+        <form onSubmit={submitFolderModal}>
+          <Field
+            label="Folder name"
+            maxLength={80}
+            value={folderName}
+            error={folderError}
+            onChange={(event) => {
+              setFolderName(event.target.value);
+              if (folderError) setFolderError('');
+            }}
+          />
+        </form>
+      </Modal>
+    </div>
   );
 }

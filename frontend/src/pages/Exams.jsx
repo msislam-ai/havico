@@ -6,17 +6,18 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { localToday } from '../utils/calendar';
 import { formatDate } from '../utils/dateTime';
-import { Card, CardBody } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import ExamFormModal from '../components/study/ExamFormModal';
+import HintBanner from '../components/ui/HintBanner';
 import './Exams.css';
-
-const emptyData = { exams: [], subjects: [] };
 
 function dateLabel(date) {
   return formatDate(date);
@@ -62,6 +63,9 @@ export default function Exams() {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams, data]);
+
+  const upcomingCount = useMemo(() => (data?.exams || []).filter((e) => e.exam_date >= today).length, [data, today]);
+  const pastCount = useMemo(() => (data?.exams || []).filter((e) => e.exam_date < today).length, [data, today]);
 
   const exams = useMemo(() => (data?.exams || []).filter((exam) => {
     const isUpcoming = exam.exam_date >= today;
@@ -119,7 +123,7 @@ export default function Exams() {
     <div className="hv-exams-page">
       <div className="hv-page-head hv-exams-page__head">
         <div>
-          <h1>Exam Planner</h1>
+          <h1 className="hv-display">Exam Planner</h1>
           <p>Prepare with a clear syllabus, revision checklist and study plan.</p>
         </div>
         <div className="hv-exams-page__actions">
@@ -128,14 +132,23 @@ export default function Exams() {
         </div>
       </div>
 
+      <HintBanner
+        id="exams-intro"
+        title="Keep your syllabus and prep together"
+        text="Open an exam to add syllabus topics, tick off revision milestones, and see readiness progress build as you study."
+      />
+
       <div className="hv-exams-toolbar">
-        <div className="hv-exams-tabs" role="group" aria-label="Filter exams by date">
-          {['upcoming', 'all', 'past'].map((value) => (
-            <Button key={value} size="sm" variant={filter === value ? 'primary' : 'secondary'} onClick={() => setFilter(value)}>
-              {value === 'all' ? 'All exams' : value === 'past' ? 'Past' : 'Upcoming'}
-            </Button>
-          ))}
-        </div>
+        <SegmentedTabs
+          label="Filter exams by date"
+          value={filter}
+          onChange={setFilter}
+          tabs={[
+            { value: 'upcoming', label: 'Upcoming', count: data ? upcomingCount : undefined },
+            { value: 'all', label: 'All', count: data ? data.exams.length : undefined },
+            { value: 'past', label: 'Past', count: data ? pastCount : undefined },
+          ]}
+        />
         <Field label="Search exams" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, subject or location" />
         <Field label="Priority" as="select" value={priority} onChange={(event) => setPriority(event.target.value)}>
           <option value="all">All priorities</option>
@@ -147,43 +160,39 @@ export default function Exams() {
       {error && <div className="hv-exams-error" role="alert">{error.message}<Button size="sm" onClick={load}>Retry</Button></div>}
 
       {!data ? (
-        <div className="hv-exams-grid" aria-busy="true">{[0, 1, 2].map((item) => <Card key={item}><CardBody><Skeleton height={160} /></CardBody></Card>)}</div>
+        <div className="hv-exams-grid" aria-busy="true">{[0, 1, 2].map((item) => <Skeleton key={item} height={210} />)}</div>
       ) : exams.length ? (
         <div className="hv-exams-grid">
           {exams.map((exam) => (
-            <Card className="hv-exam-card" key={exam.id}>
-              <CardBody>
-                <div className="hv-exam-card__top">
-                  <div className="hv-exam-card__title">
-                    <span className="hv-exam-card__subject" style={{ '--exam-color': exam.subject_color || 'var(--primary)' }}>
-                      {exam.subject_name || 'No subject'}
-                    </span>
-                    <h2><Link to={`/exams/${exam.id}`}>{exam.title}</Link></h2>
-                  </div>
-                  <Badge tone={exam.priority === 'urgent' || exam.priority === 'high' ? 'warning' : undefined}>{exam.priority}</Badge>
+            <article className="hv-exam-card" key={exam.id} style={{ '--exam-color': exam.subject_color || 'var(--primary)' }}>
+              <div className="hv-exam-card__top">
+                <div className="hv-exam-card__title">
+                  <span className="hv-exam-card__subject">
+                    {exam.subject_name || 'No subject'}
+                  </span>
+                  <h2><Link to={`/exams/${exam.id}`}>{exam.title}</Link></h2>
                 </div>
-                <div className="hv-exam-card__meta">
-                  <span><CalendarDays size={15} aria-hidden />{dateLabel(exam.exam_date)}{exam.exam_time ? ` · ${exam.exam_time}` : ''}</span>
-                  <span>{exam.exam_type}</span>
-                  <span>{exam.days_remaining < 0 ? `${Math.abs(exam.days_remaining)} days ago` : exam.days_remaining === 0 ? 'Today' : `${exam.days_remaining} days left`}</span>
-                  {exam.location && <span>{exam.location}</span>}
+                <Badge tone={exam.priority === 'urgent' || exam.priority === 'high' ? 'warning' : undefined}>{exam.priority}</Badge>
+              </div>
+              <div className="hv-exam-card__meta">
+                <span><CalendarDays size={14} aria-hidden />{dateLabel(exam.exam_date)}{exam.exam_time ? ` · ${exam.exam_time}` : ''}</span>
+                <span>{exam.exam_type}</span>
+                <span>{exam.days_remaining < 0 ? `${Math.abs(exam.days_remaining)} days ago` : exam.days_remaining === 0 ? 'Today' : `${exam.days_remaining} days left`}</span>
+                {exam.location && <span>{exam.location}</span>}
+              </div>
+              <div className="hv-exam-card__progress">
+                <div><span>Preparation</span><strong>{progressValue(exam)}%</strong></div>
+                <ProgressBar value={progressValue(exam)} max={100} size="sm" label={`${exam.title} preparation`} />
+                <small>{exam.syllabus_completed}/{exam.syllabus_total} syllabus topics · {exam.revision_completed}/{exam.revision_total} revision items</small>
+              </div>
+              <div className="hv-exam-card__bottom">
+                <Badge>{exam.preparation.replace('_', ' ')}</Badge>
+                <div>
+                  <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditing(exam); setFormOpen(true); }} aria-label={`Edit ${exam.title}`}><ClipboardList size={15} aria-hidden /></Button>
+                  <Button variant="ghost" size="sm" iconOnly onClick={() => setDeleting(exam)} aria-label={`Delete ${exam.title}`}><Trash2 size={15} aria-hidden /></Button>
                 </div>
-                <div className="hv-exam-card__progress">
-                  <div><span>Preparation</span><strong>{progressValue(exam)}%</strong></div>
-                  <div className="hv-exam-progress" role="progressbar" aria-label={`${exam.title} preparation`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressValue(exam)}>
-                    <span style={{ width: `${progressValue(exam)}%` }} />
-                  </div>
-                  <small>{exam.syllabus_completed}/{exam.syllabus_total} syllabus topics · {exam.revision_completed}/{exam.revision_total} revision items</small>
-                </div>
-                <div className="hv-exam-card__bottom">
-                  <Badge>{exam.preparation.replace('_', ' ')}</Badge>
-                  <div>
-                    <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditing(exam); setFormOpen(true); }} aria-label={`Edit ${exam.title}`}><ClipboardList size={15} aria-hidden /></Button>
-                    <Button variant="ghost" size="sm" iconOnly onClick={() => setDeleting(exam)} aria-label={`Delete ${exam.title}`}><Trash2 size={15} aria-hidden /></Button>
-                  </div>
-                </div>
-              </CardBody>
-            </Card>
+              </div>
+            </article>
           ))}
         </div>
       ) : (

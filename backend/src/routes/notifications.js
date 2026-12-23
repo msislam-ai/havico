@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, query } from '../config/db.js';
+import { pool, query, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { asyncHandler, badRequest, conflict, notFound } from '../utils/errors.js';
 import { NOTIFICATION_CATEGORIES } from '../services/notifications.js';
@@ -205,12 +205,12 @@ router.get(
       params.push(cursor.createdAt, cursor.createdAt, cursor.id);
     }
     const [rows, countRows] = await Promise.all([
-query(
-  `SELECT id, type, title, body, link, due_at, read_at, created_at
-   FROM notifications WHERE ${clauses.join(' AND ')}
-   ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}`,
-  params
-),
+      query(
+        `SELECT id, type, title, body, link, due_at, read_at, created_at
+         FROM notifications WHERE ${clauses.join(' AND ')}
+         ORDER BY created_at DESC, id DESC LIMIT ${toSqlLimit(limit + 1, 21)}`,
+        params
+      ),
       query('SELECT COUNT(*) AS unread FROM notifications WHERE user_id = ? AND read_at IS NULL', [req.user.id]),
     ]);
     const hasMore = rows.length > limit;

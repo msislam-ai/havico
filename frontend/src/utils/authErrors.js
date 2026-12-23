@@ -9,6 +9,9 @@ const MESSAGES = {
   'auth/network-request-failed': 'Network error. Check your connection and try again.',
   'auth/popup-blocked': 'The sign-in popup was blocked. Allow popups for this site and try again.',
   'auth/account-exists-with-different-credential': 'This email is already registered with a different sign-in method.',
+  'auth/operation-not-allowed': 'This sign-in method is not enabled yet. Try Continue with Google, or enable Email/Password in Firebase Console.',
+  'auth/unauthorized-domain': 'This domain is not authorized for sign-in in Firebase Authentication settings.',
+  'auth/user-disabled': 'This account has been disabled. Contact support if you think this is a mistake.',
 };
 
 /** Returns a friendly message, or null when the user simply closed the popup. */

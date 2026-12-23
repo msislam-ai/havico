@@ -5,14 +5,18 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { formatTaskDate, localDateString } from '../utils/taskDates';
-import { Card, CardBody } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import { MetricStrip, Metric } from '../components/ui/MetricStrip';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import GoalFormModal from '../components/goals/GoalFormModal';
+import HintBanner from '../components/ui/HintBanner';
 import './Goals.css';
 
 const STATUSES = [
@@ -29,66 +33,68 @@ function GoalCard({ goal, today, busy, onEdit, onArchive, onDelete }) {
   const isOverdue = goal.status === 'active' && goal.deadline && goal.deadline < today && !goal.archived_at;
   const progress = Number(goal.progress_percent) || 0;
   return (
-    <Card className={`hv-goal-card ${isOverdue ? 'is-overdue' : ''}`}>
-      <CardBody>
-        <div className="hv-goal-card__top">
-          <div className="hv-goal-card__identity">
-            <Flag size={17} aria-hidden />
-            <div>
-              <Link to={`/goals/${goal.id}`} className="hv-goal-card__title">{goal.title}</Link>
-              <div className="hv-goal-card__badges">
-                <Badge tone={goal.status === 'completed' ? 'success' : goal.status === 'paused' ? 'warning' : undefined}>
-                  {goal.archived_at ? 'Archived' : STATUS_LABELS[goal.status] || goal.status}
-                </Badge>
-                <Badge>{goal.goal_type === 'long_term' ? 'Long-term' : 'Short-term'}</Badge>
-                <Badge tone={PRIORITY_TONE[goal.priority]}>{goal.priority}</Badge>
-              </div>
+    <article className={`hv-goal-card ${isOverdue ? 'is-overdue' : ''}`}>
+      <div className="hv-goal-card__top">
+        <div className="hv-goal-card__identity">
+          <Flag size={16} aria-hidden />
+          <div>
+            <Link to={`/goals/${goal.id}`} className="hv-goal-card__title">{goal.title}</Link>
+            <div className="hv-goal-card__badges">
+              <Badge tone={goal.status === 'completed' ? 'success' : goal.status === 'paused' ? 'warning' : undefined}>
+                {goal.archived_at ? 'Archived' : STATUS_LABELS[goal.status] || goal.status}
+              </Badge>
+              <Badge>{goal.goal_type === 'long_term' ? 'Long-term' : 'Short-term'}</Badge>
+              <Badge tone={PRIORITY_TONE[goal.priority]}>{goal.priority}</Badge>
             </div>
           </div>
-          <div className="hv-goal-card__actions">
-            {!goal.archived_at && goal.status !== 'completed' && (
-              <Button variant="ghost" size="sm" iconOnly onClick={() => onEdit(goal)} aria-label={`Edit ${goal.title}`} disabled={busy}>
-                <Pencil size={15} aria-hidden />
-              </Button>
-            )}
-            {goal.status === 'completed' && (
-              <Button variant="ghost" size="sm" iconOnly onClick={() => onArchive(goal)} aria-label={goal.archived_at ? `Restore ${goal.title}` : `Archive ${goal.title}`} disabled={busy}>
-                {goal.archived_at ? <RotateCcw size={15} aria-hidden /> : <Archive size={15} aria-hidden />}
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" iconOnly onClick={() => onDelete(goal)} aria-label={`Delete ${goal.title}`} disabled={busy}>
-              <Trash2 size={15} aria-hidden />
+        </div>
+        <div className="hv-goal-card__actions">
+          {!goal.archived_at && goal.status !== 'completed' && (
+            <Button variant="ghost" size="sm" iconOnly onClick={() => onEdit(goal)} aria-label={`Edit ${goal.title}`} disabled={busy}>
+              <Pencil size={15} aria-hidden />
             </Button>
-          </div>
-        </div>
-        {goal.description && <p className="hv-goal-card__description">{goal.description}</p>}
-        <div className="hv-goal-card__meta">
-          {goal.category && <Badge>{goal.category}</Badge>}
-          {goal.deadline && (
-            <span className={isOverdue ? 'is-overdue' : ''}>
-              <CalendarDays size={13} aria-hidden />
-              {isOverdue ? 'Overdue' : 'Target'} {formatTaskDate(goal.deadline)}
-            </span>
           )}
-        </div>
-        <div className="hv-goal-progress">
-          <div>
-            <strong>{progress}%</strong>
-            <span>{goal.progress_method === 'milestones' ? 'Milestone-calculated' : 'Manual progress'}</span>
-          </div>
-          <div className="hv-task-progress" role="progressbar" aria-label={`${goal.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-            <span style={{ width: `${progress}%` }} />
-          </div>
-          {goal.progress_method === 'milestones' && (
-            <small>{goal.completed_milestones} of {goal.total_milestones} milestones complete</small>
+          {goal.status === 'completed' && (
+            <Button variant="ghost" size="sm" iconOnly onClick={() => onArchive(goal)} aria-label={goal.archived_at ? `Restore ${goal.title}` : `Archive ${goal.title}`} disabled={busy}>
+              {goal.archived_at ? <RotateCcw size={15} aria-hidden /> : <Archive size={15} aria-hidden />}
+            </Button>
           )}
-          {goal.progress_method === 'manual' && goal.target_value && (
-            <small>{goal.current_value || '0'} / {goal.target_value}{goal.unit ? ` ${goal.unit}` : ''}</small>
-          )}
+          <Button variant="ghost" size="sm" iconOnly onClick={() => onDelete(goal)} aria-label={`Delete ${goal.title}`} disabled={busy}>
+            <Trash2 size={15} aria-hidden />
+          </Button>
         </div>
-        <Link className="hv-goal-card__open" to={`/goals/${goal.id}`}>Open goal <span aria-hidden>→</span></Link>
-      </CardBody>
-    </Card>
+      </div>
+      {goal.description && <p className="hv-goal-card__description">{goal.description}</p>}
+      <div className="hv-goal-card__meta">
+        {goal.category && <Badge>{goal.category}</Badge>}
+        {goal.deadline && (
+          <span className={isOverdue ? 'is-overdue' : ''}>
+            <CalendarDays size={13} aria-hidden />
+            {isOverdue ? 'Overdue' : 'Target'} {formatTaskDate(goal.deadline)}
+          </span>
+        )}
+      </div>
+      <div className="hv-goal-progress">
+        <div>
+          <strong>{progress}%</strong>
+          <span>{goal.progress_method === 'milestones' ? 'Milestones' : 'Manual'}</span>
+        </div>
+        <ProgressBar
+          value={progress}
+          max={100}
+          size="sm"
+          tone={isOverdue ? 'danger' : goal.status === 'completed' ? 'success' : undefined}
+          label={`${goal.title} progress`}
+        />
+        {goal.progress_method === 'milestones' && (
+          <small>{goal.completed_milestones} of {goal.total_milestones} milestones complete</small>
+        )}
+        {goal.progress_method === 'manual' && goal.target_value && (
+          <small>{goal.current_value || '0'} / {goal.target_value}{goal.unit ? ` ${goal.unit}` : ''}</small>
+        )}
+      </div>
+      <Link className="hv-goal-card__open" to={`/goals/${goal.id}`}>Open goal <span aria-hidden>→</span></Link>
+    </article>
   );
 }
 
@@ -173,6 +179,9 @@ export default function Goals() {
   };
 
   const today = localDateString(profile.user.timezone);
+  const currentCount = useMemo(() => (goals || []).filter((g) => !g.archived_at).length, [goals]);
+  const archivedCount = useMemo(() => (goals || []).filter((g) => Boolean(g.archived_at)).length, [goals]);
+
   const filteredGoals = useMemo(() => {
     if (!goals) return [];
     const term = search.trim().toLocaleLowerCase();
@@ -195,22 +204,40 @@ export default function Goals() {
   const overdueCount = goals?.filter((goal) => goal.status === 'active' && !goal.archived_at && goal.deadline && goal.deadline < today).length || 0;
 
   return (
-    <>
+    <div className="hv-goal-page">
       <div className="hv-page-head">
         <div>
-          <h1>Goals</h1>
+          <h1 className="hv-display">Goals</h1>
           <p>Make meaningful progress at a pace that works for you.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={() => { setEditing(null); setFormOpen(true); }}>New goal</Button>
       </div>
 
+      <HintBanner
+        id="goals-intro"
+        title="Track outcomes with milestones"
+        text="Open any goal to add milestones or link tasks. Completing milestones updates your overall progress automatically."
+      />
+
       {goals && (
-        <div className="hv-goal-overview" role="group" aria-label="Goal overview">
-          <Card><CardBody><strong>{activeCount}</strong><span>Active goals</span></CardBody></Card>
-          <Card><CardBody><strong>{completedCount}</strong><span>Completed</span></CardBody></Card>
-          <Card><CardBody><strong>{overdueCount}</strong><span>Overdue</span></CardBody></Card>
-        </div>
+        <MetricStrip label="Goal overview">
+          <Metric label="Active goals" value={activeCount} tone="primary" />
+          <Metric label="Completed" value={completedCount} tone={completedCount > 0 ? 'success' : undefined} />
+          <Metric label="Overdue" value={overdueCount} tone={overdueCount > 0 ? 'danger' : undefined} />
+        </MetricStrip>
       )}
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--s-3)' }}>
+        <SegmentedTabs
+          label="Goal collection"
+          value={showArchived ? 'archived' : 'current'}
+          onChange={(val) => setShowArchived(val === 'archived')}
+          tabs={[
+            { value: 'current', label: 'Current', count: currentCount },
+            { value: 'archived', label: 'Archived', count: archivedCount },
+          ]}
+        />
+      </div>
 
       <div className="hv-goal-filters">
         <Field label="Search goals" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Title, description or category" />
@@ -220,20 +247,15 @@ export default function Goals() {
         <Field label="Priority" as="select" value={priority} onChange={(event) => setPriority(event.target.value)}>
           <option value="">All priorities</option><option value="urgent">Urgent</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option>
         </Field>
-        <div className="hv-goal-filter-pair">
-          <Field label="Goal collection" as="select" value={showArchived ? 'archived' : 'current'} onChange={(event) => setShowArchived(event.target.value === 'archived')}>
-            <option value="current">Current goals</option><option value="archived">Archived goals</option>
-          </Field>
-          <Field label="Timeline" as="select" value={timeline} onChange={(event) => setTimeline(event.target.value)}>
-            <option value="">All dates</option><option value="upcoming">Upcoming · 30 days</option><option value="overdue">Overdue</option>
-          </Field>
-        </div>
+        <Field label="Timeline" as="select" value={timeline} onChange={(event) => setTimeline(event.target.value)}>
+          <option value="">All dates</option><option value="upcoming">Upcoming · 30 days</option><option value="overdue">Overdue</option>
+        </Field>
       </div>
 
       {error ? (
         <Card><EmptyState icon={AlertTriangle} title="Couldn't load goals" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} /></Card>
       ) : !goals ? (
-        <div className="hv-goal-grid" aria-busy="true">{[0, 1, 2].map((item) => <Card key={item}><CardBody><Skeleton height={150} /></CardBody></Card>)}</div>
+        <div className="hv-goal-grid" aria-busy="true">{[0, 1, 2].map((item) => <Skeleton key={item} height={190} />)}</div>
       ) : filteredGoals.length ? (
         <div className="hv-goal-grid">
           {filteredGoals.map((goal) => (
@@ -276,6 +298,6 @@ export default function Goals() {
         onConfirm={deleteGoal}
         onCancel={() => setDeleting(null)}
       />
-    </>
+    </div>
   );
 }

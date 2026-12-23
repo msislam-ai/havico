@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool } from '../config/db.js';
+import { pool, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, badRequest } from '../utils/errors.js';
@@ -111,8 +111,8 @@ router.get(
     if (!parsed.success) throw parsed.error;
     const [reviews] = await pool.execute(
       `SELECT review_date, mood, energy, reflection, tomorrow_priorities, updated_at
-       FROM daily_reviews WHERE user_id = ? ORDER BY review_date DESC LIMIT ?`,
-      [req.user.id, parsed.data.limit]
+       FROM daily_reviews WHERE user_id = ? ORDER BY review_date DESC LIMIT ${toSqlLimit(parsed.data.limit, 30)}`,
+      [req.user.id]
     );
     res.json({
       reviews: reviews.map((review) => ({

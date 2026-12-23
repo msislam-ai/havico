@@ -1,16 +1,24 @@
 import { forwardRef, useId } from 'react';
+import HelpTip from './HelpTip';
 
 /** Labelled form control. `as` can be 'input' | 'select' | 'textarea'. Works with react-hook-form's register(). */
-const Field = forwardRef(function Field({ label, error, hint, as = 'input', className = '', children, ...rest }, ref) {
-  const id = useId();
+const Field = forwardRef(function Field(
+  { label, error, hint, help, as = 'input', className = '', id: idProp, children, ...rest },
+  ref
+) {
+  const autoId = useId();
+  const id = idProp || autoId;
   const describedBy = error ? `${id}-err` : hint ? `${id}-hint` : undefined;
   const Control = as;
   return (
-    <div className={`hv-field ${error ? 'hv-field--invalid' : ''} ${className}`}>
+    <div className={`hv-field ${error ? 'hv-field--invalid' : ''} ${className}`.trim()}>
       {label && (
-        <label className="hv-field__label" htmlFor={id}>
-          {label}
-        </label>
+        <div className="hv-field__label-row">
+          <label className="hv-field__label" htmlFor={id}>
+            {label}
+          </label>
+          {help && <HelpTip text={help} label={`About ${label}`} align="start" />}
+        </div>
       )}
       <Control
         id={id}

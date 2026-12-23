@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { FileText, Plus } from 'lucide-react';
+import { ArrowRight, FileText, Plus } from 'lucide-react';
 import { api } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { Card, CardBody, CardHeader } from '../ui/Card';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
 
 function excerpt(html = '') {
   const document = new DOMParser().parseFromString(html, 'text/html');
-  return document.body.textContent?.trim() || 'No content yet';
+  return document.body.textContent?.trim() || 'Empty note';
 }
 
 export default function NotesWidget() {
@@ -47,42 +46,51 @@ export default function NotesWidget() {
   };
 
   return (
-    <Card className="hv-widget hv-notes-widget">
-      <CardHeader>
-        <h3 className="hv-widget__title">Recent notes</h3>
-        <Button size="sm" variant="ghost" icon={Plus} loading={creating} onClick={createNote}>Quick note</Button>
-      </CardHeader>
-      <CardBody>
-        {error ? (
-          <div className="hv-alert" role="alert">
-            <p>{error.message}</p>
-            <Button size="sm" variant="secondary" onClick={load}>Try again</Button>
-          </div>
-        ) : !notes ? (
-          <div aria-busy="true"><Skeleton height={100} /></div>
-        ) : notes.length ? (
-          <ul className="hv-notes-widget__list">
-            {notes.map((note) => (
-              <li key={note.id}>
-                <Link to={`/notes?note=${encodeURIComponent(note.id)}`}>
-                  <strong>{note.title}</strong>
-                  <span>{excerpt(note.content)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            icon={FileText}
-            title="Start capturing ideas"
-            text="Your recent and pinned notes will appear here."
-            action={<Button size="sm" variant="primary" icon={Plus} loading={creating} onClick={createNote}>Create a note</Button>}
-          />
-        )}
-        <div className="hv-notes-widget__footer">
-          <Link to="/notes">View all notes</Link>
+    <section className="hv-notes-tray" aria-label="Recent notes">
+      <div className="hv-notes-tray__head">
+        <h2>Recent notes</h2>
+        <Button size="sm" variant="ghost" icon={Plus} loading={creating} onClick={createNote}>
+          Quick note
+        </Button>
+      </div>
+
+      {error ? (
+        <div className="hv-alert hv-w-error" role="alert">
+          <span>{error.message}</span>
+          <Button size="sm" variant="secondary" onClick={load}>Try again</Button>
         </div>
-      </CardBody>
-    </Card>
+      ) : !notes ? (
+        <div className="hv-w-skeleton" aria-busy="true">
+          <Skeleton height={34} />
+          <Skeleton height={34} />
+        </div>
+      ) : notes.length ? (
+        <ul className="hv-notes-tray__list">
+          {notes.map((note) => (
+            <li key={note.id} className="hv-notes-tray__item">
+              <Link to={`/notes?note=${encodeURIComponent(note.id)}`} className="hv-notes-tray__link">
+                <strong>{note.title || 'Untitled'}</strong>
+                <span>{excerpt(note.content)}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState
+          compact
+          icon={FileText}
+          title="Start capturing ideas"
+          text="Your recent and pinned notes will appear here."
+          action={<Button size="sm" variant="primary" icon={Plus} loading={creating} onClick={createNote}>Create a note</Button>}
+        />
+      )}
+
+      <div className="hv-w-footer">
+        <span />
+        <Link to="/notes" className="hv-w-link">
+          View all notes <ArrowRight size={14} aria-hidden />
+        </Link>
+      </div>
+    </section>
   );
 }

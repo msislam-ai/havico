@@ -37,7 +37,25 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     applyTheme(storedTheme());
-    if (!auth) return undefined;
+    if (!auth) {
+      let active = true;
+      setFirebaseUser({
+        uid: 'local-demo-user',
+        email: 'demo@havico.local',
+        displayName: 'Demo User',
+        isDemo: true,
+      });
+      loadProfile()
+        .catch(() => {
+          /* surfaced through profileError */
+        })
+        .finally(() => {
+          if (active) setAuthReady(true);
+        });
+      return () => {
+        active = false;
+      };
+    }
     return onAuthStateChanged(auth, async (u) => {
       setFirebaseUser(u);
       if (!u) {
@@ -68,15 +86,19 @@ export function AuthProvider({ children }) {
         applyTheme(data.user.theme);
         applyDisplayFormats(data.preferences);
       },
-      login: (email, password) => signInWithEmailAndPassword(auth, email, password),
-      loginWithGoogle: () => signInWithPopup(auth, googleProvider),
+      login: (email, password) =>
+        auth ? signInWithEmailAndPassword(auth, email, password) : loadProfile(),
+      loginWithGoogle: () =>
+        auth ? signInWithPopup(auth, googleProvider) : loadProfile(),
       register: async ({ name, email, password }) => {
+        if (!auth) return loadProfile();
         const cred = await createUserWithEmailAndPassword(auth, email, password);
         await updateProfile(cred.user, { displayName: name });
         return cred;
       },
-      resetPassword: (email) => sendPasswordResetEmail(auth, email),
-      logout: () => signOut(auth),
+      resetPassword: (email) =>
+        auth ? sendPasswordResetEmail(auth, email) : Promise.resolve(),
+      logout: () => (auth ? signOut(auth) : loadProfile()),
     }),
     [firebaseUser, profile, profileError, authReady, loadProfile]
   );

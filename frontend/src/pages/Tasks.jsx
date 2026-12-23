@@ -5,7 +5,9 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { localDateString, formatTaskDate } from '../utils/taskDates';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { Metric, MetricStrip } from '../components/ui/MetricStrip';
+import { ProgressBar } from '../components/ui/Progress';
+import Section from '../components/ui/Section';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
@@ -14,9 +16,11 @@ import Skeleton from '../components/ui/Skeleton';
 import { ConfirmDialog } from '../components/ui/Modal';
 import TaskFormModal from '../components/tasks/TaskFormModal';
 import SubtaskManager from '../components/tasks/SubtaskManager';
+import HintBanner from '../components/ui/HintBanner';
+import './Tasks.css';
 
 const PRIORITY_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
-const PRIORITY_TONE = { urgent: 'danger', high: 'primary', low: 'success' };
+const PRIORITY_TONE = { urgent: 'danger', high: 'warning', medium: 'primary', low: 'success' };
 const STATUSES = [
   ['pending', 'Pending'],
   ['in_progress', 'In Progress'],
@@ -26,19 +30,30 @@ const STATUSES = [
 
 function TaskItem({ task, today, onEdit, onDelete, onStatusChange, onSubtasksChanged, busy }) {
   const [subtasksOpen, setSubtasksOpen] = useState(false);
+  const done = task.status === 'completed';
+
   return (
-    <article className={`hv-task-item ${task.status === 'completed' ? 'is-completed' : ''}`}>
+    <article className={`hv-task-item ${done ? 'is-completed' : ''}`}>
       <div className="hv-task-item__main">
         <div className="hv-task-item__title">
-          {task.status === 'completed' ? <Check size={17} aria-hidden /> : <Circle size={17} aria-hidden />}
+          <button
+            type="button"
+            className={`hv-task-item__check ${done ? 'is-done' : ''}`}
+            disabled={busy}
+            aria-pressed={done}
+            aria-label={done ? `Mark "${task.title}" as pending` : `Mark "${task.title}" as completed`}
+            onClick={() => onStatusChange(task, done ? 'pending' : 'completed')}
+          >
+            {done && <Check size={13} aria-hidden />}
+          </button>
           <h3>{task.title}</h3>
           <Badge tone={PRIORITY_TONE[task.priority]}>{task.priority}</Badge>
         </div>
         {task.description && <p className="hv-task-item__description">{task.description}</p>}
         <div className="hv-task-item__meta">
           {task.due_date && (
-            <span className={task.status !== 'completed' && task.due_date < today ? 'hv-task-item__overdue' : ''}>
-              <CalendarDays size={14} aria-hidden /> {formatTaskDate(task.due_date)}
+            <span className={!done && task.due_date < today ? 'hv-task-item__overdue' : ''}>
+              <CalendarDays size={13} aria-hidden /> {formatTaskDate(task.due_date)}
             </span>
           )}
           {task.category && <Badge>{task.category}</Badge>}
@@ -50,7 +65,9 @@ function TaskItem({ task, today, onEdit, onDelete, onStatusChange, onSubtasksCha
           )}
         </div>
         {Number(task.subtask_total) > 0 && (
-          <span className="hv-muted">{task.subtask_done || 0}/{task.subtask_total} subtasks complete</span>
+          <span className="hv-task-item__subtasks-summary">
+            {task.subtask_done || 0}/{task.subtask_total} subtasks complete
+          </span>
         )}
         {subtasksOpen && <SubtaskManager task={task} onChanged={onSubtasksChanged} />}
       </div>
@@ -76,10 +93,10 @@ function TaskItem({ task, today, onEdit, onDelete, onStatusChange, onSubtasksCha
           {Number(task.subtask_total) > 0 ? `${task.subtask_done || 0}/${task.subtask_total}` : 'Subtasks'}
         </Button>
         <Button variant="ghost" size="sm" iconOnly disabled={busy} onClick={() => onEdit(task)} aria-label={`Edit ${task.title}`}>
-          <Pencil size={16} aria-hidden />
+          <Pencil size={15} aria-hidden />
         </Button>
         <Button variant="ghost" size="sm" iconOnly disabled={busy} onClick={() => onDelete(task)} aria-label={`Delete ${task.title}`}>
-          <Trash2 size={16} aria-hidden />
+          <Trash2 size={15} aria-hidden />
         </Button>
       </div>
     </article>
@@ -88,29 +105,26 @@ function TaskItem({ task, today, onEdit, onDelete, onStatusChange, onSubtasksCha
 
 function TaskSection({ title, tasks, today, emptyText, onEdit, onDelete, onStatusChange, onSubtasksChanged, busyTaskId }) {
   return (
-    <Card>
-      <CardHeader><h2>{title} <span className="hv-muted">({tasks.length})</span></h2></CardHeader>
-      <CardBody>
-        {tasks.length ? (
-          <div className="hv-task-list">
-            {tasks.map((task) => (
-              <TaskItem
-                key={task.id}
-                task={task}
-                today={today}
-                onEdit={onEdit}
-                onDelete={onDelete}
-                onStatusChange={onStatusChange}
-                onSubtasksChanged={onSubtasksChanged}
-                busy={busyTaskId === task.id}
-              />
-            ))}
-          </div>
-        ) : (
-          <p className="hv-muted hv-task-section__empty">{emptyText}</p>
-        )}
-      </CardBody>
-    </Card>
+    <Section ruled title={title} subtitle={`${tasks.length} task${tasks.length === 1 ? '' : 's'}`}>
+      {tasks.length ? (
+        <div className="hv-task-list">
+          {tasks.map((task) => (
+            <TaskItem
+              key={task.id}
+              task={task}
+              today={today}
+              onEdit={onEdit}
+              onDelete={onDelete}
+              onStatusChange={onStatusChange}
+              onSubtasksChanged={onSubtasksChanged}
+              busy={busyTaskId === task.id}
+            />
+          ))}
+        </div>
+      ) : (
+        <p className="hv-muted hv-task-section__empty">{emptyText}</p>
+      )}
+    </Section>
   );
 }
 
@@ -271,6 +285,8 @@ export default function Tasks() {
       : task));
   }, []);
 
+  const overallPct = stats?.total ? Math.round((stats.completed / stats.total) * 100) : 0;
+
   const itemProps = {
     onEdit: openEdit,
     onDelete: setDeleting,
@@ -283,43 +299,46 @@ export default function Tasks() {
     <>
       <div className="hv-page-head">
         <div>
-          <h1>Tasks</h1>
+          <h1 className="hv-display">Tasks</h1>
           <p>Plan your day and keep every priority moving.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={openCreate}>Add task</Button>
       </div>
 
+      <HintBanner
+        id="tasks-intro"
+        title="Connect tasks to your bigger plans"
+        text="Expand any task to break it into subtasks, or link it to a project or goal so progress stays aligned automatically."
+      />
+
       {error ? (
-        <Card>
-          <EmptyState icon={AlertTriangle} title="Couldn't load tasks" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} />
-        </Card>
+        <EmptyState icon={AlertTriangle} title="Couldn't load tasks" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} />
       ) : !tasks || !stats ? (
         <div className="hv-task-page" aria-busy="true">
-          <div className="hv-task-summary">{[0, 1, 2, 3].map((n) => <Card key={n}><CardBody><Skeleton height={48} /></CardBody></Card>)}</div>
-          <Skeleton height={44} />
-          <Skeleton height={220} />
+          <Skeleton height={84} />
+          <Skeleton height={64} />
+          <Skeleton height={240} />
         </div>
       ) : (
         <div className="hv-task-page">
-          <div className="hv-task-summary" role="group" aria-label="Task completion summary">
-            <Card><CardBody><strong>{stats.total}</strong><span>Total tasks</span></CardBody></Card>
-            <Card><CardBody><strong>{stats.completed}</strong><span>Completed</span></CardBody></Card>
-            <Card><CardBody><strong>{stats.remaining}</strong><span>Remaining</span></CardBody></Card>
-            <Card><CardBody><strong>{stats.overdue}</strong><span>Overdue</span></CardBody></Card>
-          </div>
+          <MetricStrip
+            label="Task completion summary"
+            items={[
+              { label: 'Total tasks', value: stats.total },
+              { label: 'Completed', value: stats.completed, tone: 'success' },
+              { label: 'Remaining', value: stats.remaining },
+              { label: 'Overdue', value: stats.overdue, tone: stats.overdue > 0 ? 'danger' : undefined },
+            ]}
+          />
+
           <div className="hv-task-progress-wrap">
-            <div><strong>Overall completion</strong><span>{stats.total ? Math.round((stats.completed / stats.total) * 100) : 0}%</span></div>
-            <div
-              className="hv-task-progress"
-              role="progressbar"
-              aria-label="Overall task completion"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={stats.total ? Math.round((stats.completed / stats.total) * 100) : 0}
-            >
-              <span style={{ width: `${stats.total ? (stats.completed / stats.total) * 100 : 0}%` }} />
+            <div>
+              <span>Overall completion</span>
+              <strong>{overallPct}%</strong>
             </div>
+            <ProgressBar value={overallPct} label="Overall task completion" />
           </div>
+
           <div className="hv-task-filters">
             <Field label="Search tasks" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search title, description or category" />
             <Field label="Status" as="select" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}>
@@ -337,16 +356,16 @@ export default function Tasks() {
               <option value="created_desc">Recently created</option>
             </Field>
           </div>
+
           {projectError && <p className="hv-alert">Project selection is unavailable: {projectError.message}</p>}
+
           {filteredTasks.length === 0 ? (
-            <Card>
-              <EmptyState
-                icon={search || statusFilter || priorityFilter ? Search : Circle}
-                title={search || statusFilter || priorityFilter ? 'No matching tasks' : 'No tasks yet'}
-                text={search || statusFilter || priorityFilter ? 'Try changing your search or filters.' : 'Add your first task to get organized.'}
-                action={!search && !statusFilter && !priorityFilter ? <Button variant="primary" onClick={openCreate}>Add task</Button> : undefined}
-              />
-            </Card>
+            <EmptyState
+              icon={search || statusFilter || priorityFilter ? Search : Circle}
+              title={search || statusFilter || priorityFilter ? 'No matching tasks' : 'No tasks yet'}
+              text={search || statusFilter || priorityFilter ? 'Try changing your search or filters.' : 'Add your first task to get organized.'}
+              action={!search && !statusFilter && !priorityFilter ? <Button variant="primary" icon={Plus} onClick={openCreate}>Add task</Button> : undefined}
+            />
           ) : (
             <div className="hv-task-sections">
               <TaskSection title="Today's tasks" tasks={todayTasks} today={today} emptyText="Nothing is due today." {...itemProps} />
@@ -364,6 +383,7 @@ export default function Tasks() {
         projects={projects}
         onSave={saveTask}
         saving={saving}
+        timeZone={user.timezone}
       />
       <ConfirmDialog
         open={!!deleting}

@@ -6,7 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { useFocusTimer } from '../../context/FocusTimerContext';
 import { api } from '../../services/api';
 import { formatCountdown } from '../../utils/focusTimer';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import { ProgressBar, ProgressRing } from '../ui/Progress';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
@@ -82,78 +82,105 @@ export default function FocusWidget() {
   };
 
   const prefs = profile.preferences;
-  const progress = stats?.daily_target_seconds
+  const targetProgress = stats?.daily_target_seconds
     ? Math.min(100, Math.round((stats.focus_seconds / stats.daily_target_seconds) * 100))
     : 0;
+  const sessionProgress = timer?.planned_seconds
+    ? Math.min(100, Math.round(((timer.planned_seconds - remainingSeconds) / timer.planned_seconds) * 100))
+    : targetProgress;
 
   return (
-    <Card className="hv-widget hv-focus-widget">
-      <CardHeader>
-        <h3 className="hv-widget__title">Focus Timer</h3>
-        <Link to="/focus">Open timer <ArrowRight size={14} aria-hidden /></Link>
-      </CardHeader>
-      <CardBody>
-        {statsError && (
-          <EmptyState
-            icon={AlertTriangle}
-            title="Couldn't load focus summary"
-            text={statsError.message}
-            action={<Button variant="primary" onClick={loadStats}>Try again</Button>}
-          />
-        )}
-        {!stats && !statsError && (
-          <div aria-busy="true"><Skeleton height={24} /><Skeleton height={12} style={{ marginTop: 12 }} /></div>
-        )}
-        <div className="hv-focus-widget__timer">
-          <Badge tone={timer?.mode === 'focus' ? 'primary' : undefined}>
-            {timer ? modeLabel[timer.mode] : 'Ready to focus'}
+    <section className="hv-focus-inst" aria-label="Focus Timer">
+      <div className="hv-focus-inst__head">
+        <h2>Focus Timer</h2>
+        <Link to="/focus" className="hv-w-link">
+          Full view <ArrowRight size={14} aria-hidden />
+        </Link>
+      </div>
+
+      <div className="hv-focus-inst__dial">
+        <div className="hv-focus-inst__clock-wrap">
+          <Badge tone={timer?.status === 'paused' ? 'warning' : timer?.mode === 'focus' ? 'primary' : undefined}>
+            {timer ? `${modeLabel[timer.mode]}${timer.status === 'paused' ? ' · Paused' : ''}` : 'Ready to focus'}
           </Badge>
           {timer ? (
-            <strong role="timer" aria-label={`${formatCountdown(remainingSeconds)} remaining`}>
+            <strong className="hv-focus-inst__clock" role="timer" aria-label={`${formatCountdown(remainingSeconds)} remaining`}>
               {formatCountdown(remainingSeconds)}
             </strong>
           ) : (
-            <strong>{prefs.pomodoro_focus_min} min</strong>
+            <strong className="hv-focus-inst__clock">{prefs.pomodoro_focus_min}:00</strong>
           )}
         </div>
-        <div className="hv-focus-widget__controls">
-          {!timer ? (
-            <Button
-              variant="primary"
-              size="sm"
-              icon={Play}
-              disabled={Boolean(action)}
-              loading={action === 'start' || timerLoading}
-              onClick={() => run(() => startTimer('focus', prefs.pomodoro_focus_min), 'Focus session started.')}
-            >
-              Start focus
-            </Button>
-          ) : (
-            <>
-              {timer.status === 'running' ? (
-                <Button size="sm" icon={Pause} disabled={Boolean(action)} loading={action === 'pause'} onClick={pause}>Pause</Button>
-              ) : (
-                <Button variant="primary" size="sm" icon={Play} disabled={Boolean(action)} loading={action === 'resume'} onClick={() => run(resumeTimer, 'Timer resumed.')}>Resume</Button>
-              )}
-              <Button variant="ghost" size="sm" iconOnly disabled={Boolean(action)} loading={action === 'cancel'} onClick={stop} aria-label="Stop focus session">
-                <Square size={15} aria-hidden />
-              </Button>
-            </>
-          )}
-        </div>
-        {timerError && <p className="hv-alert" role="alert">{timerError.message}</p>}
-        {stats && (
+
+        <ProgressRing
+          value={sessionProgress}
+          size={64}
+          stroke={5}
+          tone={timer?.status === 'paused' ? 'warning' : undefined}
+          label={timer ? 'Active session progress' : 'Daily focus target progress'}
+        />
+      </div>
+
+      <div className="hv-focus-inst__controls">
+        {!timer ? (
+          <Button
+            variant="primary"
+            icon={Play}
+            disabled={Boolean(action)}
+            loading={action === 'start' || timerLoading}
+            onClick={() => run(() => startTimer('focus', prefs.pomodoro_focus_min), 'Focus session started.')}
+          >
+            Start focus
+          </Button>
+        ) : (
           <>
-            <div className="hv-focus-widget__summary">
-              <span>{formatMinutes(stats.focus_seconds)} focused today</span>
-              <span>{stats.completed_sessions} completed focus sessions</span>
-            </div>
-            <div className="hv-task-progress" role="progressbar" aria-label="Daily focus target" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-              <span style={{ width: `${progress}%` }} />
-            </div>
+            {timer.status === 'running' ? (
+              <Button variant="secondary" icon={Pause} disabled={Boolean(action)} loading={action === 'pause'} onClick={pause}>
+                Pause
+              </Button>
+            ) : (
+              <Button variant="primary" icon={Play} disabled={Boolean(action)} loading={action === 'resume'} onClick={() => run(resumeTimer, 'Timer resumed.')}>
+                Resume
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              icon={Square}
+              disabled={Boolean(action)}
+              loading={action === 'cancel'}
+              onClick={stop}
+              aria-label="Stop focus session"
+            >
+              Stop
+            </Button>
           </>
         )}
-      </CardBody>
-    </Card>
+      </div>
+
+      {timerError && <p className="hv-alert" role="alert">{timerError.message}</p>}
+
+      {statsError ? (
+        <EmptyState
+          compact
+          icon={AlertTriangle}
+          title="Couldn't load focus summary"
+          text={statsError.message}
+          action={<Button variant="secondary" size="sm" onClick={loadStats}>Try again</Button>}
+        />
+      ) : !stats ? (
+        <div className="hv-w-skeleton" aria-busy="true">
+          <Skeleton height={12} width="70%" />
+          <Skeleton height={6} />
+        </div>
+      ) : (
+        <div className="hv-focus-inst__foot">
+          <div className="hv-focus-inst__stats">
+            <span>{formatMinutes(stats.focus_seconds)} focused today</span>
+            <span>{stats.completed_sessions} session{stats.completed_sessions === 1 ? '' : 's'}</span>
+          </div>
+          <ProgressBar value={targetProgress} size="sm" label="Daily focus target" />
+        </div>
+      )}
+    </section>
   );
 }

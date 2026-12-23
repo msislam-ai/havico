@@ -6,12 +6,14 @@ import { api } from '../services/api';
 import { formatTaskDate } from '../utils/taskDates';
 import { formatDateTime } from '../utils/dateTime';
 import { useAuth } from '../context/AuthContext';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import GoalFormModal from '../components/goals/GoalFormModal';
 import GoalMilestoneModal from '../components/goals/GoalMilestoneModal';
@@ -133,7 +135,7 @@ export default function GoalDetail() {
   const canEdit = goal && !goal.archived_at && goal.status !== 'completed';
 
   return (
-    <>
+    <div className="hv-goal-page">
       {error ? (
         <Card><EmptyState icon={AlertTriangle} title="Couldn't load this goal" text={error.message} action={<Button onClick={load}>Try again</Button>} /></Card>
       ) : !detail ? (
@@ -143,7 +145,7 @@ export default function GoalDetail() {
           <div className="hv-page-head hv-goal-detail-head">
             <div>
               <Link to="/goals" className="hv-goal-back">← All goals</Link>
-              <div className="hv-goal-detail-title"><Flag size={19} aria-hidden /><h1>{goal.title}</h1></div>
+              <div className="hv-goal-detail-title"><Flag size={20} aria-hidden /><h1 className="hv-display">{goal.title}</h1></div>
               <div className="hv-goal-detail-badges">
                 <Badge tone={goal.status === 'completed' ? 'success' : goal.status === 'paused' ? 'warning' : undefined}>
                   {goal.archived_at ? 'Archived' : goal.status}
@@ -164,106 +166,101 @@ export default function GoalDetail() {
           </div>
 
           <div className="hv-goal-detail-grid">
-            <section className="hv-goal-detail-main">
-              <Card>
-                <CardHeader><h2>Goal overview</h2></CardHeader>
-                <CardBody>
-                  {goal.description ? <p className="hv-goal-description">{goal.description}</p> : <p className="hv-muted">No description yet.</p>}
-                  <div className="hv-goal-overview-meta">
-                    <span><strong>Start date</strong>{goal.start_date ? formatTaskDate(goal.start_date) : 'Not set'}</span>
-                    <span><strong>Target date</strong>{goal.deadline ? formatTaskDate(goal.deadline) : 'Not set'}</span>
-                    <span><strong>Progress method</strong>{goal.progress_method === 'milestones' ? 'Milestone-calculated' : 'Manual'}</span>
-                    <span><strong>Completion</strong>{goal.completed_at ? formatCompletion(goal.completed_at, profile.user.timezone) : 'Not completed'}</span>
-                  </div>
-                  <div className="hv-goal-progress hv-goal-progress--detail">
-                    <div><strong>Tracked progress</strong><span>{progress}%</span></div>
-                    <div className="hv-task-progress" role="progressbar" aria-label={`${goal.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-                      <span style={{ width: `${progress}%` }} />
-                    </div>
-                    {goal.progress_method === 'milestones' ? (
-                      <small>{goal.completed_milestones} of {goal.total_milestones} milestones complete</small>
-                    ) : (
-                      <small>{goal.current_value || '0'} / {goal.target_value || '0'}{goal.unit ? ` ${goal.unit}` : ''}</small>
-                    )}
-                  </div>
-                  {goal.progress_method === 'manual' && canEdit && (
-                    <form className="hv-goal-progress-form" onSubmit={saveProgress}>
-                      <Field
-                        label={`Update progress${goal.unit ? ` (${goal.unit})` : ''}`}
-                        type="number"
-                        min="0"
-                        max={goal.target_value}
-                        step="0.01"
-                        value={manualValue}
-                        onChange={(event) => setManualValue(event.target.value)}
-                        required
-                      />
-                      <Button type="submit" variant="primary" loading={saving}>Save progress</Button>
-                    </form>
-                  )}
-                  {goal.status === 'completed' && progress < 100 && (
-                    <p className="hv-goal-note">This goal was marked complete while its tracked progress was {progress}%. The recorded progress method is unchanged.</p>
-                  )}
-                  {goal.archived_at && <div className="hv-goal-archived-note"><Archive size={15} aria-hidden /> Archived {formatCompletion(goal.archived_at, profile.user.timezone)}</div>}
-                </CardBody>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <div><h2>Milestones</h2><p className="hv-muted">{goal.completed_milestones} completed · {goal.total_milestones} total</p></div>
-                  {canEdit && <Button variant="primary" size="sm" icon={Plus} onClick={() => { setEditingMilestone(null); setMilestoneModalOpen(true); }} disabled={saving}>Add milestone</Button>}
-                </CardHeader>
-                <CardBody>
-                  {detail.milestones.length ? (
-                    <ol className="hv-goal-milestones">
-                      {detail.milestones.map((milestone) => (
-                        <li key={milestone.id} className={milestone.completed ? 'is-completed' : ''}>
-                          <span className="hv-goal-milestone__icon">{milestone.completed ? <Check size={15} aria-hidden /> : <Circle size={15} aria-hidden />}</span>
-                          <div className="hv-goal-milestone__content">
-                            <strong>{milestone.title}</strong>
-                            <div className="hv-goal-milestone__meta">
-                              {milestone.due_date && <span><CalendarDays size={13} aria-hidden /> Due {formatTaskDate(milestone.due_date)}</span>}
-                              {milestone.target_value && <span>Target {milestone.target_value}</span>}
-                              {milestone.completed && <span><Clock3 size={13} aria-hidden /> Completed {formatCompletion(milestone.completed_at, profile.user.timezone)}</span>}
-                            </div>
-                          </div>
-                          {!milestone.completed && canEdit && (
-                            <div className="hv-goal-milestone__actions">
-                              <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingMilestone(milestone); setMilestoneModalOpen(true); }} aria-label={`Edit ${milestone.title}`} disabled={saving}><Pencil size={14} aria-hidden /></Button>
-                              <Button variant="ghost" size="sm" iconOnly onClick={() => setDeleting({ kind: 'milestone', record: milestone })} aria-label={`Delete ${milestone.title}`} disabled={saving}><Trash2 size={14} aria-hidden /></Button>
-                              <Button variant="secondary" size="sm" onClick={() => completeMilestone(milestone)} disabled={saving}>Complete</Button>
-                            </div>
-                          )}
-                        </li>
-                      ))}
-                    </ol>
+            <div className="hv-goal-detail-main">
+              <Section title="Overview" ruled>
+                {goal.description ? <p className="hv-goal-description">{goal.description}</p> : <p className="hv-muted" style={{ marginTop: 0 }}>No description yet.</p>}
+                <div className="hv-goal-overview-meta">
+                  <span><strong>Start date</strong>{goal.start_date ? formatTaskDate(goal.start_date) : 'Not set'}</span>
+                  <span><strong>Target date</strong>{goal.deadline ? formatTaskDate(goal.deadline) : 'Not set'}</span>
+                  <span><strong>Progress method</strong>{goal.progress_method === 'milestones' ? 'Milestone-calculated' : 'Manual'}</span>
+                  <span><strong>Completion</strong>{goal.completed_at ? formatCompletion(goal.completed_at, profile.user.timezone) : 'Not completed'}</span>
+                </div>
+                <div className="hv-goal-progress hv-goal-progress--detail">
+                  <div><strong>{progress}%</strong><span>Tracked progress</span></div>
+                  <ProgressBar
+                    value={progress}
+                    max={100}
+                    tone={goal.status === 'completed' ? 'success' : undefined}
+                    label={`${goal.title} progress`}
+                  />
+                  {goal.progress_method === 'milestones' ? (
+                    <small>{goal.completed_milestones} of {goal.total_milestones} milestones complete</small>
                   ) : (
-                    <EmptyState icon={Circle} title="No milestones yet" text={canEdit ? 'Add milestones to track progress through smaller steps.' : 'No milestones were recorded for this goal.'} />
+                    <small>{goal.current_value || '0'} / {goal.target_value || '0'}{goal.unit ? ` ${goal.unit}` : ''}</small>
                   )}
-                </CardBody>
-              </Card>
-            </section>
+                </div>
+                {goal.progress_method === 'manual' && canEdit && (
+                  <form className="hv-goal-progress-form" onSubmit={saveProgress}>
+                    <Field
+                      label={`Update progress${goal.unit ? ` (${goal.unit})` : ''}`}
+                      type="number"
+                      min="0"
+                      max={goal.target_value}
+                      step="0.01"
+                      value={manualValue}
+                      onChange={(event) => setManualValue(event.target.value)}
+                      required
+                    />
+                    <Button type="submit" variant="primary" loading={saving}>Save progress</Button>
+                  </form>
+                )}
+                {goal.status === 'completed' && progress < 100 && (
+                  <p className="hv-goal-note">This goal was marked complete while its tracked progress was {progress}%. The recorded progress method is unchanged.</p>
+                )}
+                {goal.archived_at && <div className="hv-goal-archived-note"><Archive size={15} aria-hidden /> Archived {formatCompletion(goal.archived_at, profile.user.timezone)}</div>}
+              </Section>
+
+              <Section
+                title="Milestones"
+                subtitle={`${goal.completed_milestones} completed · ${goal.total_milestones} total`}
+                ruled
+                actions={canEdit ? (
+                  <Button variant="primary" size="sm" icon={Plus} onClick={() => { setEditingMilestone(null); setMilestoneModalOpen(true); }} disabled={saving}>Add milestone</Button>
+                ) : null}
+              >
+                {detail.milestones.length ? (
+                  <ol className="hv-goal-milestones">
+                    {detail.milestones.map((milestone) => (
+                      <li key={milestone.id} className={milestone.completed ? 'is-completed' : ''}>
+                        <span className="hv-goal-milestone__icon">{milestone.completed ? <Check size={14} aria-hidden /> : <Circle size={14} aria-hidden />}</span>
+                        <div className="hv-goal-milestone__content">
+                          <strong>{milestone.title}</strong>
+                          <div className="hv-goal-milestone__meta">
+                            {milestone.due_date && <span><CalendarDays size={13} aria-hidden /> Due {formatTaskDate(milestone.due_date)}</span>}
+                            {milestone.target_value && <span>Target {milestone.target_value}</span>}
+                            {milestone.completed && <span><Clock3 size={13} aria-hidden /> Completed {formatCompletion(milestone.completed_at, profile.user.timezone)}</span>}
+                          </div>
+                        </div>
+                        {!milestone.completed && canEdit && (
+                          <div className="hv-goal-milestone__actions">
+                            <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingMilestone(milestone); setMilestoneModalOpen(true); }} aria-label={`Edit ${milestone.title}`} disabled={saving}><Pencil size={14} aria-hidden /></Button>
+                            <Button variant="ghost" size="sm" iconOnly onClick={() => setDeleting({ kind: 'milestone', record: milestone })} aria-label={`Delete ${milestone.title}`} disabled={saving}><Trash2 size={14} aria-hidden /></Button>
+                            <Button variant="secondary" size="sm" onClick={() => completeMilestone(milestone)} disabled={saving}>Complete</Button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <EmptyState icon={Circle} title="No milestones yet" text={canEdit ? 'Add milestones to track progress through smaller steps.' : 'No milestones were recorded for this goal.'} />
+                )}
+              </Section>
+            </div>
 
             <aside className="hv-goal-detail-side">
-              <Card>
-                <CardHeader><h2>Progress tracking</h2></CardHeader>
-                <CardBody>
-                  <p>{goal.progress_method === 'milestones'
-                    ? 'Progress is calculated from completed milestones. Manual progress updates are disabled.'
-                    : 'Progress is entered manually and measured against the goal target.'}</p>
-                  <p className="hv-goal-history-note">Completed milestones remain visible here with their completion dates, forming this goal’s milestone history.</p>
-                </CardBody>
-              </Card>
-              <Card>
-                <CardHeader><h2>Dates &amp; priority</h2></CardHeader>
-                <CardBody>
-                  <div className="hv-goal-dates">
-                    <span><CalendarDays size={15} aria-hidden /><strong>Started</strong>{goal.start_date ? formatTaskDate(goal.start_date) : 'Not set'}</span>
-                    <span><CalendarDays size={15} aria-hidden /><strong>Target</strong>{goal.deadline ? formatTaskDate(goal.deadline) : 'Not set'}</span>
-                    <span><Flag size={15} aria-hidden /><strong>Priority</strong>{goal.priority}</span>
-                  </div>
-                </CardBody>
-              </Card>
+              <Section title="Progress tracking" ruled>
+                <p className="hv-goal-side-note">{goal.progress_method === 'milestones'
+                  ? 'Progress is calculated from completed milestones. Manual progress updates are disabled.'
+                  : 'Progress is entered manually and measured against the goal target.'}</p>
+                <p className="hv-goal-history-note">Completed milestones remain visible with their completion dates, forming this goal’s milestone history.</p>
+              </Section>
+              <Section title="Dates & priority" ruled>
+                <div className="hv-goal-dates">
+                  <span><CalendarDays size={15} aria-hidden /><strong>Started</strong>{goal.start_date ? formatTaskDate(goal.start_date) : 'Not set'}</span>
+                  <span><CalendarDays size={15} aria-hidden /><strong>Target</strong>{goal.deadline ? formatTaskDate(goal.deadline) : 'Not set'}</span>
+                  <span><Flag size={15} aria-hidden /><strong>Priority</strong>{goal.priority}</span>
+                </div>
+              </Section>
             </aside>
           </div>
         </>
@@ -291,6 +288,6 @@ export default function GoalDetail() {
         onConfirm={deleteRecord}
         onCancel={() => setDeleting(null)}
       />
-    </>
+    </div>
   );
 }

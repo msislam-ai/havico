@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDownLeft, ArrowUpRight, Plus, Wallet } from 'lucide-react';
+import { ArrowDownLeft, ArrowRight, ArrowUpRight, Plus, Wallet } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../services/api';
 import { formatMoney, currentMonth } from '../../utils/finance';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import { ListRow, ListRows } from '../ui/ListRow';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
@@ -35,7 +35,9 @@ export default function FinanceWidget() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const save = async (data) => {
     setSaving(true);
@@ -62,63 +64,99 @@ export default function FinanceWidget() {
     return { currency, total, remaining };
   });
 
+  const hasBudgetWarning = summary?.budgets?.some((b) => b.warning !== 'on_track');
+  const hasOverspent = summary?.budgets?.some((b) => b.warning === 'overspent');
+
   return (
     <>
-      <Card className="hv-widget hv-finance-widget">
-        <CardHeader>
-          <h3 className="hv-widget__title">Financial overview</h3>
-          <Button variant="ghost" size="sm" icon={Plus} onClick={() => setFormOpen(true)}>Quick add</Button>
-        </CardHeader>
-        <CardBody>
-          {error ? (
-            <EmptyState icon={Wallet} title="Couldn't load finance" text={error.message} action={<Button size="sm" onClick={load}>Try again</Button>} />
-          ) : !summary ? (
-            <div aria-busy="true"><Skeleton height={92} /></div>
-          ) : (
-            <>
-              {summaryRows.map(({ currency, total, remaining }) => (
-                <div className="hv-finance-widget__currency" key={currency}>
-                  <div className="hv-finance-widget__totals">
-                    <span><ArrowUpRight size={14} aria-hidden /> Income <strong>{formatMoney(total?.income || '0', currency)}</strong></span>
-                    <span><ArrowDownLeft size={14} aria-hidden /> Expenses <strong>{formatMoney(total?.expenses || '0', currency)}</strong></span>
-                  </div>
-                  <div className="hv-finance-widget__net">
-                    <span>Net cash flow</span>
-                    <strong>{formatMoney(total?.net_cash_flow || '0', currency)}</strong>
-                  </div>
-                  {remaining && (
-                    <div className="hv-finance-widget__budget">
-                      <span>Budget remaining</span>
-                      <strong>{formatMoney(remaining.remaining, currency)}</strong>
-                    </div>
-                  )}
+      <section className="hv-finance-ledger" aria-label="Financial overview">
+        <div className="hv-finance-ledger__head">
+          <h2>Financial overview</h2>
+          <Button variant="secondary" size="sm" icon={Plus} onClick={() => setFormOpen(true)}>
+            Quick add
+          </Button>
+        </div>
+
+        {error ? (
+          <EmptyState
+            compact
+            icon={Wallet}
+            title="Couldn't load finance"
+            text={error.message}
+            action={<Button size="sm" onClick={load}>Try again</Button>}
+          />
+        ) : !summary ? (
+          <div className="hv-w-skeleton" aria-busy="true">
+            <Skeleton height={72} />
+            <Skeleton height={24} />
+          </div>
+        ) : (
+          <>
+            {summaryRows.map(({ currency, total, remaining }) => (
+              <div className="hv-finance-ledger__currency" key={currency}>
+                <div className="hv-finance-ledger__stat hv-finance-ledger__stat--income">
+                  <span><ArrowUpRight size={13} aria-hidden /> Income</span>
+                  <strong>{formatMoney(total?.income || '0', currency)}</strong>
                 </div>
-              ))}
-              {summary.recent_transactions.length ? (
-                <ul className="hv-finance-widget__list">
-                  {summary.recent_transactions.slice(0, 3).map((transaction) => (
-                    <li key={transaction.id}>
-                      <span className={`hv-finance-dot is-${transaction.type}`} aria-hidden />
-                      <span>{transaction.description || transaction.category}</span>
-                      <strong>{transaction.type === 'expense' ? '−' : '+'}{formatMoney(transaction.amount, transaction.currency)}</strong>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="hv-finance-widget__empty">No transactions yet.</p>
-              )}
-              {summary.budgets.some((budget) => budget.warning !== 'on_track') && (
-                <Badge tone="danger">
-                  {summary.budgets.some((budget) => budget.warning === 'overspent') ? 'Budget exceeded' : 'Budget nearly reached'}
-                </Badge>
-              )}
-              <div className="hv-finance-widget__footer">
-                <Link to="/finance">View all finances <span aria-hidden>→</span></Link>
+                <div className="hv-finance-ledger__stat hv-finance-ledger__stat--expense">
+                  <span><ArrowDownLeft size={13} aria-hidden /> Expenses</span>
+                  <strong>{formatMoney(total?.expenses || '0', currency)}</strong>
+                </div>
+                <div className="hv-finance-ledger__stat hv-finance-ledger__stat--net">
+                  <span>Net cash flow</span>
+                  <strong>{formatMoney(total?.net_cash_flow || '0', currency)}</strong>
+                </div>
+                {remaining && (
+                  <div className="hv-finance-ledger__stat hv-finance-ledger__stat--net" style={{ borderTop: 0, paddingTop: 0 }}>
+                    <span>Budget remaining</span>
+                    <strong>{formatMoney(remaining.remaining, currency)}</strong>
+                  </div>
+                )}
               </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
+            ))}
+
+            {summary.recent_transactions.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {summary.recent_transactions.slice(0, 3).map((transaction) => (
+                  <ListRow
+                    key={transaction.id}
+                    as="li"
+                    compact
+                    control={
+                      <span
+                        className={`hv-w-dot ${transaction.type === 'expense' ? 'hv-w-dot--expense' : 'hv-w-dot--income'}`}
+                        aria-hidden
+                      />
+                    }
+                    title={transaction.description || transaction.category}
+                    meta={
+                      <span className={`hv-finance-ledger__amount is-${transaction.type}`}>
+                        {transaction.type === 'expense' ? '−' : '+'}
+                        {formatMoney(transaction.amount, transaction.currency)}
+                      </span>
+                    }
+                  />
+                ))}
+              </ListRows>
+            ) : (
+              <p className="hv-w-meta">No transactions recorded this month yet.</p>
+            )}
+
+            <div className="hv-w-footer">
+              <div>
+                {hasBudgetWarning && (
+                  <Badge tone="danger">
+                    {hasOverspent ? 'Budget exceeded' : 'Budget nearly reached'}
+                  </Badge>
+                )}
+              </div>
+              <Link to="/finance" className="hv-w-link">
+                View all finances <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+          </>
+        )}
+      </section>
       <FinanceTransactionModal
         open={formOpen}
         onClose={() => setFormOpen(false)}

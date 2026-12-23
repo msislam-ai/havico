@@ -19,11 +19,15 @@ import { useAuth } from '../context/AuthContext';
 import { useFocusTimer } from '../context/FocusTimerContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
-import { Card, CardBody } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import { MetricStrip, Metric } from '../components/ui/MetricStrip';
+import { ProgressBar } from '../components/ui/Progress';
+import HintBanner from '../components/ui/HintBanner';
 import { ConfirmDialog } from '../components/ui/Modal';
 import StudyPlanModal from '../components/study/StudyPlanModal';
 import StudyStartModal from '../components/study/StudyStartModal';
@@ -59,15 +63,6 @@ function formatDate(value) {
 
 function formatSessionDate(value, timeZone) {
   return formatDateTime(value, { timeZone });
-}
-
-function ProgressBar({ value, label }) {
-  const progress = Math.max(0, Math.min(100, Number(value) || 0));
-  return (
-    <div className="hv-study-progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-      <span style={{ width: `${progress}%` }} />
-    </div>
-  );
 }
 
 export default function Study() {
@@ -308,12 +303,8 @@ export default function Study() {
     setPlanModal(true);
   };
 
-  const actualPercent = (actualSeconds, targetMinutes) => targetMinutes
-    ? Math.min(100, Math.round((actualSeconds / (targetMinutes * 60)) * 100))
-    : 0;
-
   if (loading && !subjects) {
-    return <div className="hv-study-loading" aria-busy="true"><Skeleton height={160} /><Skeleton height={260} /><Skeleton height={220} /></div>;
+    return <div className="hv-study-loading" aria-busy="true"><Skeleton height={110} /><Skeleton height={220} /><Skeleton height={220} /></div>;
   }
 
   if (error && !subjects) {
@@ -321,10 +312,10 @@ export default function Study() {
   }
 
   return (
-    <>
+    <div className="hv-study-page">
       <div className="hv-page-head hv-study-page-head">
         <div>
-          <h1>Study Management</h1>
+          <h1 className="hv-display">Study Management</h1>
           <p>Organize subjects, track topic progress and make study time count.</p>
         </div>
         <div className="hv-study-page-head__actions">
@@ -336,89 +327,89 @@ export default function Study() {
         </div>
       </div>
 
+      <HintBanner
+        id="study-intro"
+        title="Study time counts toward focus"
+        text="Timed study sessions run on the shared focus timer so your study minutes are already included in your daily focus total."
+      />
+
       {error && <div className="hv-study-inline-error" role="alert">{error.message}<Button size="sm" onClick={load}>Retry</Button></div>}
 
       {analytics && (
-        <section className="hv-study-overview" aria-label="Study overview">
-          <Card className="hv-study-stat">
-            <CardBody>
-              <span className="hv-study-stat__label"><Clock3 size={15} aria-hidden /> Today</span>
-              <strong>{formatDuration(analytics.today.actual_seconds)}</strong>
-              <span className="hv-muted">of {formatDuration(analytics.targets.daily_study_target_min * 60)} target</span>
-              <ProgressBar value={actualPercent(analytics.today.actual_seconds, analytics.targets.daily_study_target_min)} label="Daily study target progress" />
-            </CardBody>
-          </Card>
-          <Card className="hv-study-stat">
-            <CardBody>
-              <span className="hv-study-stat__label"><Target size={15} aria-hidden /> This week</span>
-              <strong>{formatDuration(analytics.week.actual_seconds)}</strong>
-              <span className="hv-muted">of {formatDuration(analytics.targets.weekly_study_target_min * 60)} target</span>
-              <ProgressBar value={actualPercent(analytics.week.actual_seconds, analytics.targets.weekly_study_target_min)} label="Weekly study target progress" />
-            </CardBody>
-          </Card>
-          <Card className="hv-study-stat">
-            <CardBody>
-              <span className="hv-study-stat__label"><BookOpen size={15} aria-hidden /> Topics</span>
-              <strong>{analytics.topics.completed}<small> / {analytics.topics.total}</small></strong>
-              <span className="hv-muted">{analytics.topics.average_progress}% average topic progress</span>
-              <ProgressBar value={analytics.topics.average_progress} label="Average topic progress" />
-            </CardBody>
-          </Card>
-          <Card className="hv-study-stat">
-            <CardBody>
-              <span className="hv-study-stat__label"><CalendarDays size={15} aria-hidden /> This month</span>
-              <strong>{formatDuration(analytics.month.actual_seconds)}</strong>
-              <span className="hv-muted">{analytics.month.completed_sessions} completed focus sessions</span>
-              <ProgressBar value={Math.min(100, Math.round((analytics.month.actual_seconds / 3600) || 0))} label="Monthly study time" />
-            </CardBody>
-          </Card>
-        </section>
+        <MetricStrip label="Study overview">
+          <Metric
+            label="Today"
+            value={formatDuration(analytics.today.actual_seconds)}
+            sub={`of ${formatDuration(analytics.targets.daily_study_target_min * 60)} target`}
+            tone="primary"
+          />
+          <Metric
+            label="This week"
+            value={formatDuration(analytics.week.actual_seconds)}
+            sub={`of ${formatDuration(analytics.targets.weekly_study_target_min * 60)} target`}
+          />
+          <Metric
+            label="Topics"
+            value={`${analytics.topics.completed} / ${analytics.topics.total}`}
+            sub={`${analytics.topics.average_progress}% average progress`}
+          />
+          <Metric
+            label="This month"
+            value={formatDuration(analytics.month.actual_seconds)}
+            sub={`${analytics.month.completed_sessions} completed sessions`}
+          />
+        </MetricStrip>
       )}
 
-      <section className="hv-study-section">
-        <div className="hv-study-section__head">
-          <div>
-            <h2>Subjects</h2>
-            <p className="hv-muted">Your study areas, targets and progress.</p>
-          </div>
-          <Button variant="secondary" icon={Plus} onClick={() => { setEditingSubject(null); setSubjectModal(true); }}>Add subject</Button>
-        </div>
+      <Section
+        title="Subjects"
+        subtitle="Your study areas, targets and progress."
+        ruled
+        actions={<Button variant="secondary" icon={Plus} onClick={() => { setEditingSubject(null); setSubjectModal(true); }}>Add subject</Button>}
+      >
         {activeSubjects.length ? (
           <div className="hv-study-subject-grid">
             {activeSubjects.map((subject) => {
               const stats = analytics?.subjects.find((item) => item.subject_id === subject.id);
               return (
-                <Card key={subject.id} className={`hv-study-subject ${selectedSubject?.id === subject.id ? 'is-selected' : ''}`} style={{ '--study-accent': subject.color || 'var(--primary)' }}>
-                  <CardBody>
-                    <button className="hv-study-subject__select" onClick={() => setSelectedSubjectId(subject.id)} aria-pressed={selectedSubject?.id === subject.id}>
-                      <span className="hv-study-subject__dot" />
-                      <span className="hv-study-subject__name">{subject.name}</span>
-                    </button>
-                    <div className="hv-study-subject__actions">
-                      <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingSubject(subject); setSubjectModal(true); }} aria-label={`Edit ${subject.name}`}>
-                        <Pencil size={15} aria-hidden />
-                      </Button>
-                      <Button variant="ghost" size="sm" iconOnly onClick={() => archiveSubject(subject)} aria-label={`Archive ${subject.name}`}>
-                        <Archive size={15} aria-hidden />
-                      </Button>
-                    </div>
-                    {subject.description && <p className="hv-study-subject__description">{subject.description}</p>}
-                    <div className="hv-study-subject__metrics">
-                      <span>{subject.completed_topics} / {subject.topic_count} topics complete</span>
-                      <Badge>{subject.priority}</Badge>
-                    </div>
-                    <ProgressBar value={subject.average_progress} label={`${subject.name} topic progress`} />
-                    <div className="hv-study-subject__targets">
-                      {subject.daily_target_min && <span>Today {formatDuration(stats?.daily_seconds)} / {formatDuration(subject.daily_target_min * 60)}</span>}
-                      {subject.weekly_target_min && <span>Week {formatDuration(stats?.actual_seconds)} / {formatDuration(subject.weekly_target_min * 60)}</span>}
-                    </div>
-                  </CardBody>
-                </Card>
+                <article
+                  key={subject.id}
+                  className={`hv-study-subject ${selectedSubject?.id === subject.id ? 'is-selected' : ''}`}
+                  style={{ '--study-accent': subject.color || 'var(--primary)' }}
+                >
+                  <button className="hv-study-subject__select" onClick={() => setSelectedSubjectId(subject.id)} aria-pressed={selectedSubject?.id === subject.id}>
+                    <span className="hv-study-subject__dot" />
+                    <span className="hv-study-subject__name">{subject.name}</span>
+                  </button>
+                  <div className="hv-study-subject__actions">
+                    <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingSubject(subject); setSubjectModal(true); }} aria-label={`Edit ${subject.name}`}>
+                      <Pencil size={15} aria-hidden />
+                    </Button>
+                    <Button variant="ghost" size="sm" iconOnly onClick={() => archiveSubject(subject)} aria-label={`Archive ${subject.name}`}>
+                      <Archive size={15} aria-hidden />
+                    </Button>
+                  </div>
+                  {subject.description && <p className="hv-study-subject__description">{subject.description}</p>}
+                  <div className="hv-study-subject__metrics">
+                    <span>{subject.completed_topics} / {subject.topic_count} topics complete</span>
+                    <Badge>{subject.priority}</Badge>
+                  </div>
+                  <ProgressBar value={subject.average_progress} max={100} size="sm" label={`${subject.name} topic progress`} />
+                  <div className="hv-study-subject__targets">
+                    {subject.daily_target_min && <span>Today {formatDuration(stats?.daily_seconds)} / {formatDuration(subject.daily_target_min * 60)}</span>}
+                    {subject.weekly_target_min && <span>Week {formatDuration(stats?.actual_seconds)} / {formatDuration(subject.weekly_target_min * 60)}</span>}
+                  </div>
+                </article>
               );
             })}
           </div>
         ) : (
-          <Card><CardBody><EmptyState icon={GraduationCap} title="Start with a subject" text="Add a subject to organize topics, plan study blocks and track focused study time." action={<Button variant="primary" icon={Plus} onClick={() => { setEditingSubject(null); setSubjectModal(true); }}>Add your first subject</Button>} /></CardBody></Card>
+          <EmptyState
+            icon={GraduationCap}
+            title="Start with a subject"
+            text="Add a subject to organize topics, plan study blocks and track focused study time."
+            action={<Button variant="primary" icon={Plus} onClick={() => { setEditingSubject(null); setSubjectModal(true); }}>Add your first subject</Button>}
+          />
         )}
         {archivedSubjects.length > 0 && (
           <details className="hv-study-archived">
@@ -433,174 +424,159 @@ export default function Study() {
             </div>
           </details>
         )}
-      </section>
+      </Section>
 
       {selectedSubject && (
-        <section className="hv-study-section">
-          <div className="hv-study-section__head">
-            <div>
-              <h2>{selectedSubject.name} topics</h2>
-              <p className="hv-muted">Track progress through the material you want to learn.</p>
-            </div>
-            <Button variant="secondary" icon={Plus} onClick={beginAddTopic}>Add topic</Button>
-          </div>
+        <Section
+          title={`${selectedSubject.name} topics`}
+          subtitle="Track progress through the material you want to learn."
+          ruled
+          actions={<Button variant="secondary" icon={Plus} onClick={beginAddTopic}>Add topic</Button>}
+        >
           {topics.length ? (
             <div className="hv-study-topic-list">
               {topics.map((topic) => (
-                <Card key={topic.id} className={`hv-study-topic ${topic.status === 'done' ? 'is-complete' : ''}`}>
-                  <CardBody>
-                    <button className="hv-study-topic__check" onClick={() => toggleTopic(topic)} aria-label={topic.status === 'done' ? `Reopen ${topic.title}` : `Mark ${topic.title} complete`}>
-                      {topic.status === 'done' && <Check size={15} aria-hidden />}
-                    </button>
-                    <div className="hv-study-topic__main">
-                      <div className="hv-study-topic__title-row">
-                        <strong>{topic.title}</strong>
-                        <Badge tone={topic.status === 'done' ? 'success' : topic.status === 'in_progress' ? 'primary' : undefined}>
-                          {topic.status === 'done' ? 'Completed' : topic.status === 'in_progress' ? 'In progress' : 'Not started'}
-                        </Badge>
-                        <Badge>{topic.priority}</Badge>
-                      </div>
-                      {topic.description && <p>{topic.description}</p>}
-                      <div className="hv-study-topic__progress">
-                        <ProgressBar value={topic.progress_percent} label={`${topic.title} progress`} />
-                        <span>{topic.progress_percent}%</span>
-                      </div>
+                <div key={topic.id} className={`hv-study-topic ${topic.status === 'done' ? 'is-complete' : ''}`}>
+                  <button className="hv-study-topic__check" onClick={() => toggleTopic(topic)} aria-label={topic.status === 'done' ? `Reopen ${topic.title}` : `Mark ${topic.title} complete`}>
+                    {topic.status === 'done' && <Check size={14} aria-hidden />}
+                  </button>
+                  <div className="hv-study-topic__main">
+                    <div className="hv-study-topic__title-row">
+                      <strong>{topic.title}</strong>
+                      <Badge tone={topic.status === 'done' ? 'success' : topic.status === 'in_progress' ? 'primary' : undefined}>
+                        {topic.status === 'done' ? 'Completed' : topic.status === 'in_progress' ? 'In progress' : 'Not started'}
+                      </Badge>
+                      <Badge>{topic.priority}</Badge>
                     </div>
-                    <div className="hv-study-topic__actions">
-                      <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingTopic(topic); setTopicModal(true); }} aria-label={`Edit ${topic.title}`}>
-                        <Pencil size={15} aria-hidden />
-                      </Button>
-                      <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingTopic(topic)} aria-label={`Delete ${topic.title}`}>
-                        <Trash2 size={15} aria-hidden />
-                      </Button>
+                    {topic.description && <p>{topic.description}</p>}
+                    <div className="hv-study-topic__progress">
+                      <ProgressBar value={topic.progress_percent} max={100} size="sm" tone={topic.status === 'done' ? 'success' : undefined} label={`${topic.title} progress`} />
+                      <span>{topic.progress_percent}%</span>
                     </div>
-                  </CardBody>
-                </Card>
+                  </div>
+                  <div className="hv-study-topic__actions">
+                    <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingTopic(topic); setTopicModal(true); }} aria-label={`Edit ${topic.title}`}>
+                      <Pencil size={15} aria-hidden />
+                    </Button>
+                    <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingTopic(topic)} aria-label={`Delete ${topic.title}`}>
+                      <Trash2 size={15} aria-hidden />
+                    </Button>
+                  </div>
+                </div>
               ))}
             </div>
           ) : (
-            <Card><CardBody><EmptyState icon={BookOpen} title="No topics yet" text={`Add topics to organize your ${selectedSubject.name} progress.`} action={<Button variant="primary" icon={Plus} onClick={beginAddTopic}>Add first topic</Button>} /></CardBody></Card>
+            <EmptyState
+              icon={BookOpen}
+              title="No topics yet"
+              text={`Add topics to organize your ${selectedSubject.name} progress.`}
+              action={<Button variant="primary" icon={Plus} onClick={beginAddTopic}>Add first topic</Button>}
+            />
           )}
-        </section>
+        </Section>
       )}
 
       {analytics && (
-        <section className="hv-study-section">
-          <div className="hv-study-section__head">
-            <div>
-              <h2>Weekly study</h2>
-              <p className="hv-muted">Completed timer sessions compared with planned study blocks.</p>
+        <Section title="Weekly study" subtitle="Completed timer sessions compared with planned study blocks." ruled>
+          <div className="hv-study-chart-panel">
+            <div className="hv-study-chart" role="img" aria-label="Daily planned and completed study time for this week">
+              {analytics.daily.map((day) => {
+                const actual = Math.min(100, Math.round((day.actual_seconds / 14400) * 100));
+                const planned = Math.min(100, Math.round((day.planned_min / 240) * 100));
+                return (
+                  <div className="hv-study-chart__day" key={day.date}>
+                    <div className="hv-study-chart__bars" title={`${formatDuration(day.actual_seconds)} actual; ${day.planned_min}m planned`}>
+                      <span className="is-planned" style={{ height: `${planned}%` }} />
+                      <span className="is-actual" style={{ height: `${actual}%` }} />
+                    </div>
+                    <span>{new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day.date}T12:00:00Z`))}</span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hv-study-chart__legend"><span><i className="is-actual" /> Actual</span><span><i className="is-planned" /> Planned</span></div>
+            <div className="hv-study-compare">
+              <span>Planned this week <strong>{formatDuration(analytics.daily.reduce((sum, day) => sum + day.planned_min, 0) * 60)}</strong></span>
+              <span>Completed this week <strong>{formatDuration(analytics.week.actual_seconds)}</strong></span>
+              <span>Study days <strong>{analytics.daily.filter((day) => day.actual_seconds > 0).length} / 7</strong></span>
+            </div>
+            <div className="hv-study-most">
+              <strong>Most studied this week</strong>
+              {topSubjects.length ? (
+                topSubjects.map((subject) => (
+                  <span key={subject.subject_id}><i style={{ backgroundColor: subject.color || 'var(--primary)' }} />{subject.name}<b>{formatDuration(subject.actual_seconds)}</b></span>
+                ))
+              ) : <span className="hv-muted">Completed study sessions will appear here.</span>}
             </div>
           </div>
-          <Card className="hv-study-chart-card">
-            <CardBody>
-              <div className="hv-study-chart" role="img" aria-label="Daily planned and completed study time for this week">
-                {analytics.daily.map((day) => {
-                  const actual = Math.min(100, Math.round((day.actual_seconds / 14400) * 100));
-                  const planned = Math.min(100, Math.round((day.planned_min / 240) * 100));
-                  return (
-                    <div className="hv-study-chart__day" key={day.date}>
-                      <div className="hv-study-chart__bars" title={`${formatDuration(day.actual_seconds)} actual; ${day.planned_min}m planned`}>
-                        <span className="is-planned" style={{ height: `${planned}%` }} />
-                        <span className="is-actual" style={{ height: `${actual}%` }} />
-                      </div>
-                      <span>{new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${day.date}T12:00:00Z`))}</span>
-                    </div>
-                  );
-                })}
-              </div>
-              <div className="hv-study-chart__legend"><span><i className="is-actual" /> Actual</span><span><i className="is-planned" /> Planned</span></div>
-              <div className="hv-study-compare">
-                <span>Planned this week <strong>{formatDuration(analytics.daily.reduce((sum, day) => sum + day.planned_min, 0) * 60)}</strong></span>
-                <span>Completed this week <strong>{formatDuration(analytics.week.actual_seconds)}</strong></span>
-                <span>Study days <strong>{analytics.daily.filter((day) => day.actual_seconds > 0).length} / 7</strong></span>
-              </div>
-              <div className="hv-study-most">
-                <strong>Most studied this week</strong>
-                {topSubjects.length ? (
-                  topSubjects.map((subject) => (
-                    <span key={subject.subject_id}><i style={{ backgroundColor: subject.color || 'var(--primary)' }} />{subject.name}<b>{formatDuration(subject.actual_seconds)}</b></span>
-                  ))
-                ) : <span className="hv-muted">Completed study sessions will appear here.</span>}
-              </div>
-            </CardBody>
-          </Card>
-        </section>
+        </Section>
       )}
 
       <div className="hv-study-lower-grid">
-        <section className="hv-study-section">
-          <div className="hv-study-section__head">
-            <div><h2>Planned study blocks</h2><p className="hv-muted">Plans are separate from recorded focus time.</p></div>
-            <Button variant="secondary" size="sm" icon={Plus} onClick={beginAddPlan} disabled={!activeSubjects.length}>Add plan</Button>
-          </div>
-          <Card>
-            <CardBody>
-              {plans.length ? (
-                <div className="hv-study-plan-list">
-                  {plans.map((plan) => (
-                    <div className="hv-study-plan" key={plan.id}>
-                      <div className="hv-study-plan__date"><strong>{formatDate(plan.planned_date)}</strong><span>{plan.planned_min} min</span></div>
-                      <div className="hv-study-plan__details">
-                        <strong>{plan.topic_title || plan.subject_name}</strong>
-                        <span>
-                          {plan.subject_name}
-                          {plan.exam_title ? ` · ${plan.exam_title}` : ''}
-                          {plan.notes ? ` · ${plan.notes}` : ''}
-                        </span>
-                      </div>
-                      <Badge tone={plan.status === 'done' ? 'success' : plan.status === 'skipped' ? 'warning' : undefined}>{plan.status}</Badge>
-                      <div className="hv-study-plan__actions">
-                        <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingPlan(plan); setPlanModal(true); }} aria-label="Edit planned block"><Pencil size={14} aria-hidden /></Button>
-                        <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingPlan(plan)} aria-label="Delete planned block"><Trash2 size={14} aria-hidden /></Button>
-                      </div>
-                    </div>
-                  ))}
+        <Section
+          title="Planned study blocks"
+          subtitle="Plans are separate from recorded focus time."
+          ruled
+          actions={<Button variant="secondary" size="sm" icon={Plus} onClick={beginAddPlan} disabled={!activeSubjects.length}>Add plan</Button>}
+        >
+          {plans.length ? (
+            <div className="hv-study-plan-list">
+              {plans.map((plan) => (
+                <div className="hv-study-plan" key={plan.id}>
+                  <div className="hv-study-plan__date"><strong>{formatDate(plan.planned_date)}</strong><span>{plan.planned_min} min</span></div>
+                  <div className="hv-study-plan__details">
+                    <strong>{plan.topic_title || plan.subject_name}</strong>
+                    <span>
+                      {plan.subject_name}
+                      {plan.exam_title ? ` · ${plan.exam_title}` : ''}
+                      {plan.notes ? ` · ${plan.notes}` : ''}
+                    </span>
+                  </div>
+                  <Badge tone={plan.status === 'done' ? 'success' : plan.status === 'skipped' ? 'warning' : undefined}>{plan.status}</Badge>
+                  <div className="hv-study-plan__actions">
+                    <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingPlan(plan); setPlanModal(true); }} aria-label="Edit planned block"><Pencil size={14} aria-hidden /></Button>
+                    <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingPlan(plan)} aria-label="Delete planned block"><Trash2 size={14} aria-hidden /></Button>
+                  </div>
                 </div>
-              ) : (
-                <EmptyState icon={CalendarDays} title="No planned blocks" text="Plan a study block to compare your intentions with completed focus sessions." action={<Button variant="primary" icon={Plus} onClick={beginAddPlan} disabled={!activeSubjects.length}>Plan study</Button>} />
-              )}
-            </CardBody>
-          </Card>
-        </section>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={CalendarDays} title="No planned blocks" text="Plan a study block to compare your intentions with completed focus sessions." action={<Button variant="primary" icon={Plus} onClick={beginAddPlan} disabled={!activeSubjects.length}>Plan study</Button>} />
+          )}
+        </Section>
 
-        <section className="hv-study-section">
-          <div className="hv-study-section__head">
-            <div><h2>Recent sessions</h2><p className="hv-muted">Actual study time comes from your Focus Timer.</p></div>
-            <Link to="/focus" className="hv-study-text-link">Open focus timer <span aria-hidden>→</span></Link>
-          </div>
-          <Card>
-            <CardBody>
-              {sessions.length ? (
-                <div className="hv-study-session-list">
-                  {sessions.map((session) => (
-                    <div className="hv-study-session" key={session.id}>
-                      <span className="hv-study-session__dot" style={{ backgroundColor: session.subject_color || 'var(--primary)' }} />
-                      <div>
-                        <strong>{session.topic_title || session.subject_name}</strong>
-                        <span>{session.subject_name} · {formatSessionDate(session.started_at, user.timezone)}</span>
-                        {session.study_notes && <small>{session.study_notes}</small>}
-                      </div>
-                      <span>{formatDuration(session.actual_seconds)}</span>
-                      <Badge tone={session.status === 'completed' ? 'success' : 'warning'}>{session.status === 'completed' ? 'Complete' : 'Cancelled'}</Badge>
-                    </div>
-                  ))}
+        <Section
+          title="Recent sessions"
+          subtitle="Actual study time comes from your Focus Timer."
+          ruled
+          actions={<Link to="/focus" className="hv-study-text-link">Open focus timer →</Link>}
+        >
+          {sessions.length ? (
+            <div className="hv-study-session-list">
+              {sessions.map((session) => (
+                <div className="hv-study-session" key={session.id}>
+                  <span className="hv-study-session__dot" style={{ backgroundColor: session.subject_color || 'var(--primary)' }} />
+                  <div>
+                    <strong>{session.topic_title || session.subject_name}</strong>
+                    <span>{session.subject_name} · {formatSessionDate(session.started_at, user.timezone)}</span>
+                    {session.study_notes && <small>{session.study_notes}</small>}
+                  </div>
+                  <span>{formatDuration(session.actual_seconds)}</span>
+                  <Badge tone={session.status === 'completed' ? 'success' : 'warning'}>{session.status === 'completed' ? 'Complete' : 'Cancelled'}</Badge>
                 </div>
-              ) : (
-                <EmptyState icon={Clock3} title="No study sessions recorded" text="Start a focus session from a subject to track actual study time." action={<Button variant="primary" icon={Play} onClick={() => setStartModal(true)} disabled={!activeSubjects.length}>Start a session</Button>} />
-              )}
-            </CardBody>
-          </Card>
-        </section>
+              ))}
+            </div>
+          ) : (
+            <EmptyState icon={Clock3} title="No study sessions recorded" text="Start a focus session from a subject to track actual study time." action={<Button variant="primary" icon={Play} onClick={() => setStartModal(true)} disabled={!activeSubjects.length}>Start a session</Button>} />
+          )}
+        </Section>
       </div>
 
       {!activeSubjects.length && (
-        <Card className="hv-study-settings-note">
-          <CardBody>
-            <Target size={18} aria-hidden />
-            <span>Adjust your overall daily and weekly study targets in <Link to="/settings">Settings</Link>.</span>
-          </CardBody>
-        </Card>
+        <div className="hv-study-settings-note">
+          <Target size={16} aria-hidden />
+          <span>Adjust your overall daily and weekly study targets in <Link to="/settings">Settings</Link>.</span>
+        </div>
       )}
 
       <StudySubjectModal open={subjectModal} onClose={() => { setSubjectModal(false); setEditingSubject(null); }} subject={editingSubject} onSave={saveSubject} saving={saving} />
@@ -627,6 +603,6 @@ export default function Study() {
         onCancel={() => setDeletingPlan(null)}
         onConfirm={deletePlan}
       />
-    </>
+    </div>
   );
 }

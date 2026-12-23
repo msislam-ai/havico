@@ -1,41 +1,81 @@
 import {
-  Target,
-  CalendarDays,
-  CalendarClock,
+  BarChart3,
   Briefcase,
+  CalendarClock,
+  CalendarDays,
+  ClipboardCheck,
+  ClipboardList,
   Flame,
   FolderKanban,
   GraduationCap,
-  ClipboardList,
   LayoutDashboard,
   NotebookPen,
-  ShieldCheck,
-  Timer,
-  Wallet,
-  BarChart3,
-  ClipboardCheck,
   Settings,
+  ShieldCheck,
+  Target,
+  Timer,
   User,
+  Wallet,
 } from 'lucide-react';
 
-// `enabled: false` modules are listed but not clickable until their phase ships.
-export const NAV_ITEMS = [
-  { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, enabled: true },
-  { to: '/focus', label: 'Focus Timer', icon: Timer, enabled: true },
-  { to: '/tasks', label: 'Tasks', icon: FolderKanban, enabled: true },
-  { to: '/planner', label: 'Smart Planner', icon: CalendarClock, enabled: true },
-  { to: '/productivity', label: 'Analytics', icon: BarChart3, enabled: true },
-  { to: '/projects', label: 'Projects', icon: Briefcase, enabled: true },
-  { to: '/calendar', label: 'Calendar', icon: CalendarDays, enabled: true },
-  { to: '/study', label: 'Study', icon: GraduationCap, enabled: true },
-  { to: '/exams', label: 'Exams', icon: ClipboardList, enabled: true },
-  { to: '/notes', label: 'Notes', icon: NotebookPen, enabled: true },
-  { to: '/habits', label: 'Habits', icon: Flame, enabled: true },
-  { to: '/recovery', label: 'Recovery', icon: ShieldCheck, enabled: true },
-  { to: '/goals', label: 'Goals', icon: Target, enabled: true },
-  { to: '/finance', label: 'Finance', icon: Wallet, enabled: true },
-  { to: '/daily-review', label: 'Daily Review', icon: ClipboardCheck, enabled: true },
+// Grouped 5-section sidebar architecture. Every existing route URL is preserved.
+export const NAV_SECTIONS = [
+  {
+    id: 'home',
+    label: null,
+    items: [
+      { to: '/dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard, enabled: true },
+    ],
+  },
+  {
+    id: 'work',
+    label: 'Focus & Work',
+    items: [
+      { to: '/tasks', label: 'Tasks', shortLabel: 'Tasks', icon: FolderKanban, enabled: true },
+      { to: '/focus', label: 'Focus Timer', shortLabel: 'Focus', icon: Timer, enabled: true },
+      { to: '/planner', label: 'Smart Planner', shortLabel: 'Planner', icon: CalendarClock, enabled: true },
+      { to: '/projects', label: 'Projects', shortLabel: 'Projects', icon: Briefcase, enabled: true },
+    ],
+  },
+  {
+    id: 'time',
+    label: 'Time & Learning',
+    items: [
+      { to: '/calendar', label: 'Calendar', shortLabel: 'Calendar', icon: CalendarDays, enabled: true },
+      { to: '/study', label: 'Study', shortLabel: 'Study', icon: GraduationCap, enabled: true },
+      { to: '/exams', label: 'Exams', shortLabel: 'Exams', icon: ClipboardList, enabled: true },
+      { to: '/notes', label: 'Notes', shortLabel: 'Notes', icon: NotebookPen, enabled: true },
+    ],
+  },
+  {
+    id: 'life',
+    label: 'Life & Balance',
+    items: [
+      { to: '/habits', label: 'Habits', shortLabel: 'Habits', icon: Flame, enabled: true },
+      { to: '/goals', label: 'Goals', shortLabel: 'Goals', icon: Target, enabled: true },
+      { to: '/finance', label: 'Finance', shortLabel: 'Finance', icon: Wallet, enabled: true },
+      { to: '/recovery', label: 'Recovery', shortLabel: 'Recovery', icon: ShieldCheck, enabled: true },
+    ],
+  },
+  {
+    id: 'reflect',
+    label: 'Reflect',
+    items: [
+      { to: '/productivity', label: 'Analytics', shortLabel: 'Analytics', icon: BarChart3, enabled: true },
+      { to: '/daily-review', label: 'Daily Review', shortLabel: 'Review', icon: ClipboardCheck, enabled: true },
+    ],
+  },
 ];
+
+// Flat export preserved for existing consumers.
+export const NAV_ITEMS = NAV_SECTIONS.flatMap((section) => section.items);
+
+// Primary 4 destinations shown alongside "More" in the 5-slot mobile bottom bar.
+export const MOBILE_PRIMARY_PATHS = ['/dashboard', '/tasks', '/focus', '/habits'];
+
+export const MOBILE_PRIMARY_ITEMS = MOBILE_PRIMARY_PATHS.map((path) =>
+  NAV_ITEMS.find((item) => item.to === path)
+).filter(Boolean);
 
 export const ACCOUNT_ITEMS = [
   { to: '/profile', label: 'Profile', icon: User, enabled: true },
@@ -63,6 +103,48 @@ export const PAGE_TITLES = {
   '/profile': 'Profile',
   '/settings': 'Settings',
 };
+
+const SECTION_BY_PATH = Object.fromEntries(
+  NAV_SECTIONS.flatMap((section) =>
+    section.items.map((item) => [item.to, section.label || null])
+  )
+);
+
+/** Resolves topbar title, optional section label, and breadcrumb parent for nested detail routes. */
+export function resolvePageMeta(pathname = '') {
+  if (pathname.startsWith('/projects/')) {
+    return {
+      title: 'Project workspace',
+      section: 'Focus & Work',
+      parent: { to: '/projects', label: 'Projects' },
+    };
+  }
+  if (pathname.startsWith('/goals/')) {
+    return {
+      title: 'Goal details',
+      section: 'Life & Balance',
+      parent: { to: '/goals', label: 'Goals' },
+    };
+  }
+  if (pathname.startsWith('/exams/')) {
+    return {
+      title: 'Exam details',
+      section: 'Time & Learning',
+      parent: { to: '/exams', label: 'Exams' },
+    };
+  }
+  if (pathname === '/notifications') {
+    return { title: PAGE_TITLES['/notifications'], section: 'Account', parent: null };
+  }
+  if (pathname === '/profile' || pathname === '/settings') {
+    return { title: PAGE_TITLES[pathname], section: 'Account', parent: null };
+  }
+  return {
+    title: PAGE_TITLES[pathname] || 'Havico',
+    section: SECTION_BY_PATH[pathname] || null,
+    parent: null,
+  };
+}
 
 export const CATEGORIES = [
   { value: 'personal', label: 'Personal User', hint: 'Tasks, habits and daily focus' },

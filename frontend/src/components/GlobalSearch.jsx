@@ -83,6 +83,8 @@ export default function GlobalSearch({ open, onClose, onOpen }) {
     }
   };
 
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '');
+
   return (
     <>
       <Button
@@ -93,7 +95,7 @@ export default function GlobalSearch({ open, onClose, onOpen }) {
         onClick={onOpen}
         aria-label="Search Havico"
       >
-        <span>Search</span><kbd>Ctrl K</kbd>
+        <span>Search</span><kbd>{isMac ? '⌘K' : 'Ctrl K'}</kbd>
       </Button>
       <Modal open={open} title="Search Havico" onClose={close} className="hv-global-search">
         <Field

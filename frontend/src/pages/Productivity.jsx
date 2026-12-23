@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, BookOpen, CheckCircle2, Clock3, Flame, Target, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Target, TrendingUp } from 'lucide-react';
 import { api } from '../services/api';
 import Button from '../components/ui/Button';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
+import { MetricStrip } from '../components/ui/MetricStrip';
+import { ProgressBar } from '../components/ui/Progress';
+import Section from '../components/ui/Section';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
 import Skeleton from '../components/ui/Skeleton';
 import { formatDate } from '../utils/dateTime';
 import './Productivity.css';
+
+const PERIOD_TABS = [
+  { value: 'day', label: 'Daily' },
+  { value: 'week', label: 'Weekly' },
+  { value: 'month', label: 'Monthly' },
+];
 
 const today = () => {
   const date = new Date();
@@ -23,19 +32,6 @@ function duration(seconds) {
 
 function dateLabel(date, period) {
   return formatDate(date, { dateStyle: period === 'month' ? 'medium' : 'full' });
-}
-
-function StatCard({ icon: Icon, label, value, detail }) {
-  return (
-    <Card className="hv-productivity-stat">
-      <CardBody>
-        <div className="hv-productivity-stat__icon"><Icon size={18} aria-hidden /></div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-        <small>{detail}</small>
-      </CardBody>
-    </Card>
-  );
 }
 
 export default function Productivity() {
@@ -67,87 +63,149 @@ export default function Productivity() {
     ? Math.round((summary.tasks_completed_when_due / summary.tasks_due) * 100)
     : 0;
 
+  const metrics = summary ? [
+    {
+      label: 'Tasks completed',
+      value: summary.tasks_completed,
+      sub: `${summary.tasks_completed_when_due} of ${summary.tasks_due} due marked complete`,
+    },
+    {
+      label: 'Focus time',
+      value: duration(summary.focus_actual_seconds),
+      sub: `${duration(summary.focus_planned_seconds)} planned`,
+      help: 'Total completed focus timer duration, including timed study sessions.',
+    },
+    {
+      label: 'Study time',
+      value: duration(summary.study_actual_seconds),
+      sub: `${summary.study_planned_minutes} min in study plans`,
+      help: 'Included within total focus time above — never counted twice.',
+    },
+    {
+      label: 'Habit consistency',
+      value: `${summary.habit_consistency_percent}%`,
+      sub: `${summary.habit_completed} / ${summary.habit_expected} expected check-ins`,
+      help: 'Calculated only from scheduled habit days in this period; rest days are excluded.',
+    },
+  ] : [];
+
   return (
     <div className="hv-productivity">
       <div className="hv-page-head">
         <div>
-          <h1>Productivity analytics</h1>
+          <h1 className="hv-display">Productivity analytics</h1>
           <p>Review your recorded activity, study time, habits and active work.</p>
         </div>
       </div>
 
-      <div className="hv-productivity__filters">
-        <Field label="Report period" as="select" value={period} onChange={(event) => setPeriod(event.target.value)}>
-          <option value="day">Daily</option><option value="week">Weekly</option><option value="month">Monthly</option>
-        </Field>
-        <Field label="Choose date" type="date" max={today()} value={date} onChange={(event) => setDate(event.target.value)} />
-        {report && <span>Dates shown in {report.timezone}.</span>}
+      <div className="hv-productivity__toolbar">
+        <div className="hv-productivity__controls">
+          <SegmentedTabs
+            tabs={PERIOD_TABS}
+            value={period}
+            onChange={setPeriod}
+            label="Report period"
+          />
+          <Field
+            className="hv-productivity__date-field"
+            label="Anchor date"
+            type="date"
+            max={today()}
+            value={date}
+            onChange={(event) => setDate(event.target.value)}
+          />
+        </div>
+        {report && <span className="hv-productivity__tz">Dates shown in {report.timezone}</span>}
       </div>
 
       {error ? (
-        <Card><EmptyState icon={AlertTriangle} title="Couldn't load your productivity report" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} /></Card>
+        <div className="hv-productivity__error">
+          <EmptyState
+            icon={AlertTriangle}
+            title="Couldn't load your productivity report"
+            text={error.message}
+            action={<Button variant="primary" onClick={load}>Try again</Button>}
+          />
+        </div>
       ) : loading || !summary ? (
-        <div className="hv-productivity__stats" aria-busy="true">{[0, 1, 2, 3].map((item) => <Card key={item}><CardBody><Skeleton height={115} /></CardBody></Card>)}</div>
+        <div className="hv-productivity__loading" aria-busy="true">
+          <Skeleton height={88} />
+          <Skeleton height={300} />
+        </div>
       ) : (
         <>
-          <div className="hv-productivity__stats">
-            <StatCard icon={CheckCircle2} label="Tasks completed" value={summary.tasks_completed} detail={`${summary.tasks_completed_when_due} of ${summary.tasks_due} due tasks marked complete`} />
-            <StatCard icon={Clock3} label="Focus time" value={duration(summary.focus_actual_seconds)} detail={`${duration(summary.focus_planned_seconds)} planned in completed sessions`} />
-            <StatCard icon={BookOpen} label="Study time" value={duration(summary.study_actual_seconds)} detail={`${summary.study_planned_minutes} min in study plans`} />
-            <StatCard icon={Flame} label="Habit consistency" value={`${summary.habit_consistency_percent}%`} detail={`${summary.habit_completed} completed / ${summary.habit_expected} expected check-ins`} />
-          </div>
+          <MetricStrip items={metrics} label="Productivity summary" />
 
           <div className="hv-productivity__grid">
-            <Card>
-              <CardHeader><div><h2>Daily activity</h2><p className="hv-muted">{report.from} to {report.to}</p></div></CardHeader>
-              <CardBody>
-                <div className="hv-productivity-chart" role="list" aria-label="Daily focus and study duration">
-                  {daily.map((row) => (
-                    <div className="hv-productivity-chart__row" key={row.date} role="listitem">
-                      <time dateTime={row.date}>{dateLabel(row.date, period)}</time>
-                      <div className="hv-productivity-chart__lanes">
-                        <div className="hv-productivity-chart__lane" aria-label={`Focus ${duration(row.focus_actual_seconds)}`}>
-                          <span className="is-focus" style={{ width: `${Math.min(100, row.focus_actual_seconds * 100 / maxFocus)}%` }} />
-                        </div>
-                        <small>Focus {duration(row.focus_actual_seconds)}</small>
-                        <div className="hv-productivity-chart__lane" aria-label={`Study ${duration(row.study_actual_seconds)}`}>
-                          <span className="is-study" style={{ width: `${Math.min(100, row.study_actual_seconds * 100 / maxStudy)}%` }} />
-                        </div>
-                        <small>Study {duration(row.study_actual_seconds)}</small>
+            <Section title="Daily activity" subtitle={`${report.from} to ${report.to}`} ruled>
+              <div className="hv-productivity-chart" role="list" aria-label="Daily focus and study duration">
+                {daily.map((row) => (
+                  <div className="hv-productivity-chart__row" key={row.date} role="listitem">
+                    <time dateTime={row.date}>{dateLabel(row.date, period)}</time>
+                    <div className="hv-productivity-chart__lanes">
+                      <div className="hv-productivity-chart__lane" aria-label={`Focus ${duration(row.focus_actual_seconds)}`}>
+                        <span className="is-focus" style={{ width: `${Math.min(100, row.focus_actual_seconds * 100 / maxFocus)}%` }} />
                       </div>
-                      <span className="hv-productivity-chart__tasks">{row.tasks_completed} tasks</span>
+                      <small>Focus {duration(row.focus_actual_seconds)}</small>
+                      <div className="hv-productivity-chart__lane" aria-label={`Study ${duration(row.study_actual_seconds)}`}>
+                        <span className="is-study" style={{ width: `${Math.min(100, row.study_actual_seconds * 100 / maxStudy)}%` }} />
+                      </div>
+                      <small>Study {duration(row.study_actual_seconds)}</small>
                     </div>
-                  ))}
-                </div>
-                <div className="hv-productivity__legend"><span><i className="is-focus" /> Focus</span><span><i className="is-study" /> Study (included in focus)</span></div>
-              </CardBody>
-            </Card>
+                    <span className="hv-productivity-chart__tasks">{row.tasks_completed} tasks</span>
+                  </div>
+                ))}
+              </div>
+              <div className="hv-productivity__legend">
+                <span><i className="is-focus" /> Focus</span>
+                <span><i className="is-study" /> Study (included in focus)</span>
+              </div>
+            </Section>
 
             <div className="hv-productivity__side">
-              <Card>
-                <CardHeader><h2>Planned vs actual</h2></CardHeader>
-                <CardBody>
-                  <div className="hv-productivity-compare">
-                    <div><strong>Focus sessions</strong><span>Planned <b>{duration(summary.focus_planned_seconds)}</b></span><span>Actual <b>{duration(summary.focus_actual_seconds)}</b></span></div>
-                    <div><strong>Study plans</strong><span>Planned <b>{summary.study_planned_minutes}m</b></span><span>Actual <b>{duration(summary.study_actual_seconds)}</b></span></div>
-                    <p className="hv-muted">Study time is part of total focus time; it is not added twice.</p>
+              <Section title="Planned vs actual" ruled>
+                <div className="hv-productivity-compare">
+                  <div className="hv-productivity-compare__group">
+                    <strong>Focus sessions</strong>
+                    <span>Planned <b>{duration(summary.focus_planned_seconds)}</b></span>
+                    <span>Actual <b>{duration(summary.focus_actual_seconds)}</b></span>
                   </div>
-                </CardBody>
-              </Card>
-              <Card>
-                <CardHeader><h2>Active work</h2></CardHeader>
-                <CardBody>
-                  <div className="hv-productivity-progress">
-                    <div><Target size={17} aria-hidden /><span>Projects</span><strong>{summary.active_projects}</strong></div>
-                    <div className="hv-productivity-progress__bar" role="progressbar" aria-label="Average project progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.project_progress_percent}><span style={{ width: `${summary.project_progress_percent}%` }} /></div>
+                  <div className="hv-productivity-compare__group">
+                    <strong>Study plans</strong>
+                    <span>Planned <b>{summary.study_planned_minutes}m</b></span>
+                    <span>Actual <b>{duration(summary.study_actual_seconds)}</b></span>
+                  </div>
+                  <p className="hv-muted">Study time is part of total focus time; it is not added twice.</p>
+                </div>
+              </Section>
+
+              <Section title="Active work" ruled>
+                <div className="hv-productivity-progress">
+                  <div className="hv-productivity-progress__item">
+                    <div className="hv-productivity-progress__head">
+                      <Target size={16} aria-hidden />
+                      <span>Projects</span>
+                      <strong>{summary.active_projects}</strong>
+                    </div>
+                    <ProgressBar value={summary.project_progress_percent} max={100} label="Average project progress" />
                     <small>{summary.project_progress_percent}% average progress</small>
-                    <div><TrendingUp size={17} aria-hidden /><span>Goals</span><strong>{summary.active_goals}</strong></div>
-                    <div className="hv-productivity-progress__bar" role="progressbar" aria-label="Average goal progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.goal_progress_percent}><span style={{ width: `${summary.goal_progress_percent}%` }} /></div>
-                    <small>{summary.goal_progress_percent}% average progress</small>
-                    <div className="hv-productivity-progress__tasks">{completionRate}% of due tasks are currently marked complete</div>
                   </div>
-                </CardBody>
-              </Card>
+
+                  <div className="hv-productivity-progress__item">
+                    <div className="hv-productivity-progress__head">
+                      <TrendingUp size={16} aria-hidden />
+                      <span>Goals</span>
+                      <strong>{summary.active_goals}</strong>
+                    </div>
+                    <ProgressBar value={summary.goal_progress_percent} max={100} label="Average goal progress" />
+                    <small>{summary.goal_progress_percent}% average progress</small>
+                  </div>
+
+                  <div className="hv-productivity-progress__tasks">
+                    {completionRate}% of due tasks are currently marked complete
+                  </div>
+                </div>
+              </Section>
             </div>
           </div>
         </>

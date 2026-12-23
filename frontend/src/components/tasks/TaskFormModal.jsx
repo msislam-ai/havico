@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import Button from '../ui/Button';
 import Field from '../ui/Field';
 import Modal from '../ui/Modal';
+import { localDateString } from '../../utils/taskDates';
 
 const EMPTY_TASK = {
   title: '',
@@ -14,8 +15,14 @@ const EMPTY_TASK = {
   project_id: '',
 };
 
-function taskFormValues(task, projectId) {
-  if (!task) return { ...EMPTY_TASK, project_id: projectId ? String(projectId) : '' };
+function taskFormValues(task, projectId, timeZone) {
+  if (!task) {
+    return {
+      ...EMPTY_TASK,
+      due_date: localDateString(timeZone),
+      project_id: projectId ? String(projectId) : '',
+    };
+  }
   return {
     title: task.title || '',
     description: task.description || '',
@@ -37,15 +44,16 @@ export default function TaskFormModal({
   projects,
   projectId,
   lockProject = false,
+  timeZone,
 }) {
   const formId = useId();
   const [form, setForm] = useState(EMPTY_TASK);
 
   useEffect(() => {
     if (open) {
-      setForm(taskFormValues(task, projectId));
+      setForm(taskFormValues(task, projectId, timeZone));
     }
-  }, [open, task, projectId]);
+  }, [open, task, projectId, timeZone]);
 
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
   const submit = (event) => {

@@ -6,3 +6,5 @@ dist/
 firebase-service-account*.json
 *.log
 .DS_Store
+.havico-local-db.json
+.havico-local-db.json.tmp

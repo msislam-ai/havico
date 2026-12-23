@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, query } from '../config/db.js';
+import { pool, query, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, badRequest, notFound } from '../utils/errors.js';
@@ -372,8 +372,8 @@ router.get(
        JOIN study_subjects s ON s.id = f.subject_id AND s.user_id = f.user_id
        LEFT JOIN study_topics t ON t.id = f.topic_id AND t.user_id = f.user_id
        WHERE f.user_id = ? AND f.mode = 'focus'
-       ORDER BY f.started_at DESC, f.id DESC LIMIT ?`,
-      [req.user.id, parsed.data.limit]
+       ORDER BY f.started_at DESC, f.id DESC LIMIT ${toSqlLimit(parsed.data.limit, 20)}`,
+      [req.user.id]
     );
     res.json({ sessions: sessions.map(publicFocusSession) });
   })
