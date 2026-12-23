@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, query } from '../config/db.js';
+import { pool, query, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, badRequest, conflict, notFound } from '../utils/errors.js';
@@ -161,6 +161,7 @@ router.post(
       if (err.code === 'ER_DUP_ENTRY') throw conflict('A focus timer is already active for this account');
       throw err;
     }
+    if (!active) throw notFound('Active focus timer could not be loaded');
     res.status(201).json({ active: publicActive(active) });
   })
 );
@@ -216,6 +217,7 @@ router.post(
       );
       return selectActive(conn, req.user.id);
     });
+    if (!active) throw notFound('No active focus timer');
     res.json({ active: publicActive(active) });
   })
 );
@@ -255,8 +257,8 @@ router.get(
     const parsed = historyQuerySchema.safeParse(req.query);
     if (!parsed.success) throw parsed.error;
     const sessions = await query(
-      'SELECT * FROM focus_sessions WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ?',
-      [req.user.id, parsed.data.limit]
+      `SELECT * FROM focus_sessions WHERE user_id = ? ORDER BY started_at DESC, id DESC LIMIT ${toSqlLimit(parsed.data.limit, 20)}`,
+      [req.user.id]
     );
     res.json({ sessions: sessions.map(publicSession) });
   })

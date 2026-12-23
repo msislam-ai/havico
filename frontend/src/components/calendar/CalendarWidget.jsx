@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, Bell, CalendarPlus, CalendarClock } from 'lucide-react';
+import { ArrowRight, Bell, CalendarDays, CalendarPlus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../services/api';
 import { formatDate, formatTime } from '../../utils/dateTime';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import Section from '../ui/Section';
+import { ListRow, ListRows } from '../ui/ListRow';
 import Button from '../ui/Button';
+import Badge from '../ui/Badge';
+import EmptyState from '../ui/EmptyState';
+import Skeleton from '../ui/Skeleton';
 
 function shortTime(value, timeZone) {
   return formatTime(value, { timeZone });
@@ -16,6 +20,7 @@ export default function CalendarWidget({ mode = 'today' }) {
   const [data, setData] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [error, setError] = useState('');
+
   const load = useCallback(async () => {
     try {
       const [today, inbox] = await Promise.all([
@@ -41,80 +46,125 @@ export default function CalendarWidget({ mode = 'today' }) {
   const next = data?.next_event;
 
   return (
-    <Card className="hv-widget hv-calendar-widget">
-      <CardHeader>
-        <h3 className="hv-widget__title">{mode === 'reminders' ? <Bell size={17} aria-hidden /> : <CalendarClock size={17} aria-hidden />} {title}</h3>
-        {data?.completed_activities?.length > 0 && <span className="hv-calendar-widget__complete">{data.completed_activities.length} complete</span>}
-      </CardHeader>
-      <CardBody>
-        {error ? (
-          <div className="hv-alert" role="status">{error}</div>
-        ) : !data ? (
-          <div className="hv-calendar-widget__loading" aria-busy="true">Loading schedule…</div>
-        ) : (
-          <>
-            {mode === 'reminders' ? (
-              notifications.length ? (
-                <ul className="hv-calendar-widget__reminders">
-                  {notifications.map((item) => (
-                    <li key={item.id}>
-                      <strong>{item.title}</strong>
-                      <span>{item.body}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="hv-calendar-widget__empty">No reminders yet. Add one to an event or routine.</p>
-              )
-            ) : null}
-            {mode === 'today' && data.completed_activities.length > 0 && (
-              <div className="hv-calendar-widget__completed">
-                <strong>Completed today</strong>
-                {data.completed_activities.slice(0, 3).map((item) => <span key={item.id}>{item.title}</span>)}
-              </div>
-            )}
-            {mode === 'today' && next && (
-              <div className="hv-calendar-widget__next">
+    <Section
+      ruled
+      title={title}
+      actions={
+        mode !== 'reminders' ? (
+          <Link to="/calendar?new=event" className="hv-w-link" aria-label="Create event">
+            <CalendarPlus size={15} aria-hidden /> New
+          </Link>
+        ) : data?.completed_activities?.length > 0 ? (
+          <Badge tone="success">{data.completed_activities.length} done</Badge>
+        ) : null
+      }
+    >
+      {error ? (
+        <div className="hv-alert hv-w-error" role="status">
+          <span>{error}</span>
+          <Button size="sm" onClick={load}>Try again</Button>
+        </div>
+      ) : !data ? (
+        <div className="hv-w-skeleton" aria-busy="true">
+          <Skeleton height={44} />
+          <Skeleton height={24} />
+          <Skeleton height={24} />
+        </div>
+      ) : (
+        <>
+          {mode === 'reminders' && (
+            notifications.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {notifications.map((item) => (
+                  <ListRow
+                    key={item.id}
+                    as="li"
+                    compact
+                    title={item.title}
+                    sub={item.body}
+                  />
+                ))}
+              </ListRows>
+            ) : (
+              <EmptyState
+                compact
+                icon={Bell}
+                title="No reminders yet"
+                text="Add a reminder to any event or routine."
+              />
+            )
+          )}
+
+          {mode === 'today' && next && (
+            <div className="hv-schedule-next">
+              <div className="hv-schedule-next__info">
                 <span>Next up</span>
                 <strong>{next.title}</strong>
-                <time dateTime={next.starts_at}>{shortTime(next.starts_at, profile.user.timezone)}</time>
               </div>
-            )}
-            {mode !== 'reminders' && items.length ? (
-              <ul className="hv-calendar-widget__list">
-                {items.slice(0, 4).map((item) => (
-                  <li key={item.id}>
-                    <span className="hv-calendar-widget__dot" style={{ backgroundColor: item.color || undefined }} aria-hidden />
-                    <span className="hv-calendar-widget__item-title">{item.title}</span>
-                    <time dateTime={item.starts_at}>
-                      {item.all_day
-                        ? 'All day'
-                        : `${mode === 'events' ? `${formatDate(item.starts_at, { timeZone: profile.user.timezone })} · ` : ''}${shortTime(item.starts_at, profile.user.timezone)}`}
-                    </time>
-                  </li>
-                ))}
-              </ul>
-            ) : mode !== 'reminders' ? (
-              <p className="hv-calendar-widget__empty">{mode === 'events' ? 'No upcoming events or routines.' : 'No events or routines scheduled today.'}</p>
-            ) : null}
-            {mode !== 'reminders' && data.upcoming_deadlines.length > 0 && (
-              <div className="hv-calendar-widget__deadlines">
-                <strong>Upcoming deadlines</strong>
-                {data.upcoming_deadlines.slice(0, 3).map((item) => (
-                  <span key={item.id}>
-                    {item.title}<time>{formatDate(item.occurrence_date, { timeZone: profile.user.timezone })}</time>
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="hv-calendar-widget__actions">
-              <Link to="/calendar"><ArrowRight size={14} aria-hidden /> View calendar</Link>
-              {mode !== 'reminders' && <Link to="/calendar?new=event" aria-label="Create event"><CalendarPlus size={16} aria-hidden /></Link>}
+              <time dateTime={next.starts_at}>{shortTime(next.starts_at, profile.user.timezone)}</time>
             </div>
-          </>
-        )}
-        {error && <Button size="sm" onClick={load}>Try again</Button>}
-      </CardBody>
-    </Card>
+          )}
+
+          {mode !== 'reminders' && (
+            items.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {items.slice(0, 4).map((item) => (
+                  <ListRow
+                    key={item.id}
+                    as="li"
+                    compact
+                    control={<span className="hv-w-dot" style={{ backgroundColor: item.color || undefined }} aria-hidden />}
+                    title={item.title}
+                    meta={
+                      <time dateTime={item.starts_at}>
+                        {item.all_day
+                          ? 'All day'
+                          : `${mode === 'events' ? `${formatDate(item.starts_at, { timeZone: profile.user.timezone })} · ` : ''}${shortTime(item.starts_at, profile.user.timezone)}`}
+                      </time>
+                    }
+                  />
+                ))}
+              </ListRows>
+            ) : (
+              <EmptyState
+                compact
+                icon={CalendarDays}
+                title={mode === 'events' ? 'No upcoming events' : 'Open day ahead'}
+                text={mode === 'events' ? 'No upcoming events or routines.' : 'No events or routines scheduled today.'}
+              />
+            )
+          )}
+
+          {mode === 'today' && data.completed_activities.length > 0 && (
+            <div className="hv-w-meta">
+              {data.completed_activities.length} completed today
+            </div>
+          )}
+
+          {mode !== 'reminders' && data.upcoming_deadlines.length > 0 && (
+            <>
+              <div className="hv-w-subhead">Upcoming deadlines</div>
+              <ListRows>
+                {data.upcoming_deadlines.slice(0, 3).map((item) => (
+                  <ListRow
+                    key={item.id}
+                    compact
+                    title={item.title}
+                    meta={<time>{formatDate(item.occurrence_date, { timeZone: profile.user.timezone })}</time>}
+                  />
+                ))}
+              </ListRows>
+            </>
+          )}
+
+          <div className="hv-w-footer">
+            <span />
+            <Link to="/calendar" className="hv-w-link">
+              View calendar <ArrowRight size={14} aria-hidden />
+            </Link>
+          </div>
+        </>
+      )}
+    </Section>
   );
 }

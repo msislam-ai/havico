@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, query } from '../config/db.js';
+import { pool, query, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { addDays, localDateInZone } from '../services/habits.js';
@@ -90,26 +90,14 @@ const milestoneUpdateSchema = z.object({
   'Provide at least one field to update'
 );
 
-async function listGoals(
-  userId,
-  where,
-  params = [],
-  orderBy = 'g.deadline IS NULL ASC, g.deadline ASC, g.updated_at DESC',
-  limit = 200
-) {
-  // Only allow safe, internally supplied integer limits.
-  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
-    throw new RangeError('Invalid goal list limit');
-  }
-
+async function listGoals(userId, where, params = [], orderBy = 'g.deadline IS NULL ASC, g.deadline ASC, g.updated_at DESC', limit = 200) {
   const rows = await query(
     `${goalSelect}
      WHERE g.user_id = ? AND ${where}
      ORDER BY ${orderBy}
-     LIMIT ${limit}`,
+     LIMIT ${toSqlLimit(limit, 200)}`,
     [userId, ...params]
   );
-
   return rows.map(calculateGoalProgress);
 }
 

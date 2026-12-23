@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, BookOpen, CalendarClock, Clock3, Play, Target } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpen, CalendarClock, Clock3, Play } from 'lucide-react';
 import { api } from '../../services/api';
 import { formatDate } from '../../utils/dateTime';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import Section from '../ui/Section';
+import { ListRow, ListRows } from '../ui/ListRow';
+import { ProgressBar } from '../ui/Progress';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
@@ -14,10 +16,6 @@ function durationLabel(seconds) {
   const hours = Math.floor(minutes / 60);
   const remainder = minutes % 60;
   return hours ? `${hours}h ${remainder}m` : `${remainder}m`;
-}
-
-function dateLabel(date) {
-  return formatDate(date);
 }
 
 export default function StudyWidget() {
@@ -33,80 +31,122 @@ export default function StudyWidget() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const targetSeconds = Number(data?.today.target_min || 0) * 60;
   const progress = targetSeconds ? Math.min(100, Math.round((data.today.actual_seconds / targetSeconds) * 100)) : 0;
 
   return (
-    <Card className="hv-widget hv-study-widget">
-      <CardHeader>
-        <h3 className="hv-widget__title">Study</h3>
-        <Link to="/study" className="hv-study-widget__all">View all <span aria-hidden>→</span></Link>
-      </CardHeader>
-      <CardBody>
-        {error ? (
-          <EmptyState icon={AlertTriangle} title="Couldn't load study progress" text={error.message} action={<Button size="sm" onClick={load}>Try again</Button>} />
-        ) : !data ? (
-          <div aria-busy="true"><Skeleton height={150} /></div>
-        ) : (
-          <>
-            <div className="hv-study-widget__summary">
-              <span><strong>{durationLabel(data.today.actual_seconds)}</strong> studied today</span>
-              <span><Target size={14} aria-hidden /> {durationLabel(targetSeconds)} daily target</span>
-            </div>
-            <div className="hv-task-progress" role="progressbar" aria-label="Daily study target progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-              <span style={{ width: `${progress}%` }} />
-            </div>
+    <Section
+      ruled
+      title="Study"
+      subtitle={
+        data
+          ? `${durationLabel(data.today.actual_seconds)} studied today of ${durationLabel(targetSeconds)} target`
+          : undefined
+      }
+      actions={
+        <Link to="/study" className="hv-w-link">
+          View all <ArrowRight size={14} aria-hidden />
+        </Link>
+      }
+    >
+      {error ? (
+        <EmptyState
+          compact
+          icon={AlertTriangle}
+          title="Couldn't load study progress"
+          text={error.message}
+          action={<Button size="sm" onClick={load}>Try again</Button>}
+        />
+      ) : !data ? (
+        <div className="hv-w-skeleton" aria-busy="true">
+          <Skeleton height={8} />
+          <Skeleton height={30} />
+        </div>
+      ) : (
+        <>
+          <ProgressBar value={progress} tone="accent" label="Daily study target progress" />
 
-            {data.active && (
-              <div className="hv-study-widget__active">
-                <Badge tone={data.active.status === 'paused' ? 'warning' : 'success'}>
-                  {data.active.status === 'paused' ? 'Paused' : 'In progress'}
-                </Badge>
-                <span>{data.active.subject_name
+          {data.active && (
+            <div className="hv-study-active">
+              <Badge tone={data.active.status === 'paused' ? 'warning' : 'success'}>
+                {data.active.status === 'paused' ? 'Paused' : 'In progress'}
+              </Badge>
+              <span>
+                {data.active.subject_name
                   ? `${data.active.subject_name}${data.active.topic_title ? ` · ${data.active.topic_title}` : ''}`
-                  : 'Focus timer already running'}</span>
-                <Link to="/focus" aria-label="Open active focus timer">Open timer</Link>
-              </div>
-            )}
+                  : 'Focus timer already running'}
+              </span>
+              <Link to="/focus" className="hv-w-link">Open</Link>
+            </div>
+          )}
 
-            {data.upcoming.length > 0 && (
-              <section className="hv-study-widget__section">
-                <strong><CalendarClock size={14} aria-hidden /> Upcoming study</strong>
+          {data.upcoming.length > 0 && (
+            <>
+              <div className="hv-w-subhead">
+                <CalendarClock size={13} aria-hidden /> Upcoming study
+              </div>
+              <ListRows>
                 {data.upcoming.slice(0, 3).map((plan) => (
-                  <Link key={plan.id} to="/study">
-                    <span>{plan.topic_title || plan.subject_name}</span>
-                    <time>{dateLabel(plan.planned_date)} · {plan.planned_min}m</time>
-                  </Link>
+                  <ListRow
+                    key={plan.id}
+                    compact
+                    title={
+                      <Link to="/study" className="hv-w-row-link">
+                        {plan.topic_title || plan.subject_name}
+                      </Link>
+                    }
+                    meta={<time>{formatDate(plan.planned_date)} · {plan.planned_min}m</time>}
+                  />
                 ))}
-              </section>
-            )}
+              </ListRows>
+            </>
+          )}
 
-            {data.recent_subjects.length > 0 && (
-              <section className="hv-study-widget__section hv-study-widget__recent">
-                <strong><Clock3 size={14} aria-hidden /> Recently studied</strong>
-                <div>
-                  {data.recent_subjects.map((subject) => (
-                    <span key={subject.subject_id}><i style={{ backgroundColor: subject.color || 'var(--primary)' }} />{subject.name}</span>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {data.recent_subjects.length === 0 && data.upcoming.length === 0 && (
-              <div className="hv-study-widget__empty">
-                <BookOpen size={18} aria-hidden />
-                <span>{data.subject_count ? 'Plan a block or start a study session.' : 'Add a subject to start tracking study.'}</span>
+          {data.recent_subjects.length > 0 && (
+            <>
+              <div className="hv-w-subhead">
+                <Clock3 size={13} aria-hidden /> Recently studied
               </div>
-            )}
+              <div className="hv-study-subjects">
+                {data.recent_subjects.map((subject) => (
+                  <span key={subject.subject_id} className="hv-study-subject-chip">
+                    <span
+                      className="hv-w-dot"
+                      style={{ backgroundColor: subject.color || 'var(--accent)' }}
+                      aria-hidden
+                    />
+                    {subject.name}
+                  </span>
+                ))}
+              </div>
+            </>
+          )}
 
-            <Link className="hv-study-widget__start" to={data.active ? '/focus' : data.subject_count ? '/study?start=1' : '/study?new=subject'}>
-              <Play size={15} aria-hidden /> {data.active ? 'Continue session' : data.subject_count ? 'Start study session' : 'Add a subject'}
+          {data.recent_subjects.length === 0 && data.upcoming.length === 0 && (
+            <EmptyState
+              compact
+              icon={BookOpen}
+              title={data.subject_count ? 'No upcoming study blocks' : 'Add your first subject'}
+              text={data.subject_count ? 'Plan a block or start a study session.' : 'Add a subject to start tracking study progress.'}
+            />
+          )}
+
+          <div className="hv-w-footer">
+            <span />
+            <Link
+              className="hv-btn hv-btn--secondary hv-btn--sm"
+              to={data.active ? '/focus' : data.subject_count ? '/study?start=1' : '/study?new=subject'}
+            >
+              <Play size={14} aria-hidden />
+              {data.active ? 'Continue session' : data.subject_count ? 'Start session' : 'Add subject'}
             </Link>
-          </>
-        )}
-      </CardBody>
-    </Card>
+          </div>
+        </>
+      )}
+    </Section>
   );
 }

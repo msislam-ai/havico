@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, query } from '../config/db.js';
+import { pool, query, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { addDays, localDateInZone } from '../services/habits.js';
@@ -144,8 +144,8 @@ async function loadProjectDetail(userId, projectId) {
 async function listProjects(userId, where, params, order, limit) {
   return query(
     `${projectSelect} WHERE p.user_id = ? AND ${where}
-     GROUP BY p.id ORDER BY ${order} LIMIT ?`,
-    [userId, ...params, limit]
+     GROUP BY p.id ORDER BY ${order} LIMIT ${toSqlLimit(limit, 50)}`,
+    [userId, ...params]
   );
 }
 

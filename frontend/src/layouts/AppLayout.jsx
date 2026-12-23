@@ -1,14 +1,34 @@
 import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Settings, Sun, User } from 'lucide-react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  Bell,
+  ChevronRight,
+  LogOut,
+  Menu,
+  Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  Sun,
+  User,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useFocusTimer } from '../context/FocusTimerContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
+import { formatCountdown } from '../utils/focusTimer';
 import { resolveTheme } from '../utils/theme';
-import { ACCOUNT_ITEMS, NAV_ITEMS, PAGE_TITLES } from '../config/navigation';
+import {
+  ACCOUNT_ITEMS,
+  MOBILE_PRIMARY_ITEMS,
+  MOBILE_PRIMARY_PATHS,
+  NAV_SECTIONS,
+  resolvePageMeta,
+} from '../config/navigation';
 import Logo from '../components/Logo';
 import Badge from '../components/ui/Badge';
 import Button from '../components/ui/Button';
+import Drawer from '../components/ui/Drawer';
 import Dropdown from '../components/ui/Dropdown';
 import NotificationBell from '../components/calendar/NotificationBell';
 import GlobalSearch from '../components/GlobalSearch';
@@ -21,29 +41,65 @@ const initials = (name = '') =>
     .map((p) => p[0].toUpperCase())
     .join('') || '?';
 
+const focusModeLabel = (mode) => {
+  if (mode === 'short_break') return 'Break';
+  if (mode === 'long_break') return 'Long break';
+  return 'Focus';
+};
+
 export function Avatar({ user }) {
   return (
     <span className="hv-avatar">
-      {user.photo_url ? <img src={user.photo_url} alt="" referrerPolicy="no-referrer" /> : initials(user.full_name || user.email)}
+      {user.photo_url ? (
+        <img src={user.photo_url} alt="" referrerPolicy="no-referrer" />
+      ) : (
+        initials(user.full_name || user.email)
+      )}
     </span>
   );
 }
 
-function SidebarItem({ item }) {
+function SidebarItem({ item, collapsed }) {
   const Icon = item.icon;
   if (!item.enabled) {
     return (
-      <span className="hv-nav-item" aria-disabled="true" title={`${item.label} is coming in a later phase`}>
-        <Icon size={18} aria-hidden />
+      <span className="hv-nav-item" aria-disabled="true" title={`${item.label} is coming soon`}>
+        <Icon size={17} aria-hidden />
         <span className="hv-nav-label">{item.label}</span>
-        <Badge>Soon</Badge>
+        {!collapsed && <Badge>Soon</Badge>}
       </span>
     );
   }
   return (
-    <NavLink to={item.to} className={({ isActive }) => `hv-nav-item ${isActive ? 'active' : ''}`} title={item.label}>
-      <Icon size={18} aria-hidden />
+    <NavLink
+      to={item.to}
+      className={({ isActive }) => `hv-nav-item ${isActive ? 'active' : ''}`}
+      title={collapsed ? item.label : undefined}
+      aria-label={collapsed ? item.label : undefined}
+    >
+      <Icon size={17} aria-hidden />
       <span className="hv-nav-label">{item.label}</span>
+    </NavLink>
+  );
+}
+
+function ActiveFocusChip() {
+  const { timer, remainingSeconds } = useFocusTimer();
+  if (!timer) return null;
+  const paused = timer.status === 'paused';
+  const label = focusModeLabel(timer.mode);
+  const timeText = formatCountdown(remainingSeconds);
+
+  return (
+    <NavLink
+      to="/focus"
+      className={`hv-focus-chip ${paused ? 'is-paused' : ''}`}
+      aria-label={`${label} timer ${paused ? 'paused' : 'running'}, ${timeText} remaining`}
+      title="Open Focus Timer"
+    >
+      <span className="hv-focus-chip__dot" aria-hidden />
+      <span className="hv-focus-chip__mode">{label}</span>
+      <span className="hv-focus-chip__time hv-num">{timeText}</span>
     </NavLink>
   );
 }
@@ -61,8 +117,16 @@ export default function AppLayout() {
     }
   });
   const [searchOpen, setSearchOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const { user } = profile;
   const isDark = resolveTheme(user.theme) === 'dark';
+  const pageMeta = resolvePageMeta(pathname);
+
+  const isMoreRouteActive = !MOBILE_PRIMARY_PATHS.includes(pathname);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     const handleShortcut = (event) => {
@@ -95,22 +159,43 @@ export default function AppLayout() {
   };
 
   const signOut = async () => {
+    setMoreOpen(false);
     await logout();
     navigate('/login', { replace: true });
   };
 
+  const secondarySections = NAV_SECTIONS.map((section) => ({
+    ...section,
+    items: section.items.filter((item) => !MOBILE_PRIMARY_PATHS.includes(item.to)),
+  })).filter((section) => section.items.length > 0);
+
   return (
     <div className={`hv-shell ${collapsed ? 'hv-shell--collapsed' : ''}`}>
-      <aside className="hv-sidebar" aria-label="Primary">
+      <a href="#main-content" className="hv-skip-link">
+        Skip to main content
+      </a>
+
+      <aside className="hv-sidebar" aria-label="Primary navigation">
         <NavLink to="/dashboard" className="hv-sidebar__brand">
-          <Logo />
-          <span>Havico</span>
+          <Logo size={28} />
+          <span className="hv-sidebar__wordmark">Havico</span>
         </NavLink>
+
         <nav className="hv-sidebar__nav">
-          {NAV_ITEMS.map((item) => (
-            <SidebarItem key={item.to} item={item} />
+          {NAV_SECTIONS.map((section) => (
+            <div key={section.id} className="hv-nav-group">
+              {section.label && (
+                <div className="hv-nav-group__label" aria-hidden={collapsed || undefined}>
+                  {section.label}
+                </div>
+              )}
+              {section.items.map((item) => (
+                <SidebarItem key={item.to} item={item} collapsed={collapsed} />
+              ))}
+            </div>
           ))}
         </nav>
+
         <div className="hv-sidebar__foot">
           <Button
             variant="ghost"
@@ -119,6 +204,7 @@ export default function AppLayout() {
             icon={collapsed ? PanelLeftOpen : PanelLeftClose}
             onClick={toggleSidebar}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? '' : 'Collapse'}
           </Button>
@@ -127,76 +213,190 @@ export default function AppLayout() {
 
       <div className="hv-main">
         <header className="hv-topbar">
-          <span className="hv-topbar__title">{PAGE_TITLES[pathname] || (pathname.startsWith('/projects/') ? 'Project workspace' : pathname.startsWith('/goals/') ? 'Goal details' : pathname.startsWith('/exams/') ? 'Exam details' : 'Havico')}</span>
-          <span className="hv-topbar__spacer" />
-          <GlobalSearch open={searchOpen} onOpen={() => setSearchOpen(true)} onClose={() => setSearchOpen(false)} />
-          <NotificationBell />
-          <Button
-            variant="ghost"
-            iconOnly
-            onClick={toggleTheme}
-            aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
-            title={isDark ? 'Light theme' : 'Dark theme'}
-          >
-            {isDark ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
-          </Button>
-          <Dropdown
-            trigger={({ toggle, open }) => (
-              <button className="hv-profile-btn" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label="Account menu">
-                <Avatar user={user} />
-              </button>
-            )}
-          >
-            {(close) => (
+          <div className="hv-topbar__crumb">
+            {pageMeta.parent ? (
               <>
-                <div className="hv-menu__label">
-                  <div style={{ fontWeight: 600 }}>{user.full_name || 'Your account'}</div>
-                  <div className="hv-muted" style={{ fontSize: 12 }}>{user.email}</div>
-                </div>
-                <div className="hv-menu__sep" />
-                <NavLink to="/profile" className="hv-menu__item" role="menuitem" onClick={close}>
-                  <User size={16} aria-hidden /> Profile
-                </NavLink>
-                <NavLink to="/settings" className="hv-menu__item" role="menuitem" onClick={close}>
-                  <Settings size={16} aria-hidden /> Settings
-                </NavLink>
-                <div className="hv-menu__sep" />
-                <button className="hv-menu__item" role="menuitem" onClick={signOut}>
-                  <LogOut size={16} aria-hidden /> Sign out
-                </button>
+                <Link to={pageMeta.parent.to} className="hv-topbar__parent">
+                  {pageMeta.parent.label}
+                </Link>
+                <ChevronRight size={14} className="hv-topbar__sep" aria-hidden />
+                <span className="hv-topbar__title">{pageMeta.title}</span>
+              </>
+            ) : (
+              <>
+                {pageMeta.section && (
+                  <>
+                    <span className="hv-topbar__section">{pageMeta.section}</span>
+                    <ChevronRight size={14} className="hv-topbar__sep hv-topbar__section" aria-hidden />
+                  </>
+                )}
+                <span className="hv-topbar__title">{pageMeta.title}</span>
               </>
             )}
-          </Dropdown>
+          </div>
+
+          <span className="hv-topbar__spacer" />
+
+          <div className="hv-topbar__actions">
+            <ActiveFocusChip />
+            <GlobalSearch open={searchOpen} onOpen={() => setSearchOpen(true)} onClose={() => setSearchOpen(false)} />
+            <NotificationBell />
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              onClick={toggleTheme}
+              aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={isDark ? 'Light theme' : 'Dark theme'}
+            >
+              {isDark ? <Sun size={17} aria-hidden /> : <Moon size={17} aria-hidden />}
+            </Button>
+            <Dropdown
+              trigger={({ toggle, open, menuId }) => (
+                <button
+                  type="button"
+                  className="hv-profile-btn"
+                  onClick={toggle}
+                  aria-haspopup="menu"
+                  aria-expanded={open}
+                  aria-controls={open ? menuId : undefined}
+                  aria-label="Account menu"
+                >
+                  <Avatar user={user} />
+                </button>
+              )}
+            >
+              {(close) => (
+                <>
+                  <div className="hv-menu__label">
+                    <div className="hv-menu__name">{user.full_name || 'Your account'}</div>
+                    <div className="hv-menu__email hv-muted">{user.email}</div>
+                  </div>
+                  <div className="hv-menu__sep" />
+                  <NavLink to="/notifications" className="hv-menu__item" role="menuitem" onClick={close}>
+                    <Bell size={15} aria-hidden /> Notifications
+                  </NavLink>
+                  <NavLink to="/profile" className="hv-menu__item" role="menuitem" onClick={close}>
+                    <User size={15} aria-hidden /> Profile
+                  </NavLink>
+                  <NavLink to="/settings" className="hv-menu__item" role="menuitem" onClick={close}>
+                    <Settings size={15} aria-hidden /> Settings
+                  </NavLink>
+                  <div className="hv-menu__sep" />
+                  <button type="button" className="hv-menu__item" role="menuitem" onClick={signOut}>
+                    <LogOut size={15} aria-hidden /> Sign out
+                  </button>
+                </>
+              )}
+            </Dropdown>
+          </div>
         </header>
-        <main className="hv-content">
+
+        <main id="main-content" className="hv-content" tabIndex={-1}>
           <Outlet />
         </main>
       </div>
 
-      <nav className="hv-bottomnav" aria-label="Primary mobile">
-        {[
-          NAV_ITEMS[0],
-          NAV_ITEMS.find((item) => item.to === '/focus'),
-          NAV_ITEMS.find((item) => item.to === '/productivity'),
-          NAV_ITEMS.find((item) => item.to === '/tasks'),
-          NAV_ITEMS.find((item) => item.to === '/projects'),
-          NAV_ITEMS.find((item) => item.to === '/goals'),
-          NAV_ITEMS.find((item) => item.to === '/habits'),
-          NAV_ITEMS.find((item) => item.to === '/calendar'),
-          NAV_ITEMS.find((item) => item.to === '/notes'),
-          NAV_ITEMS.find((item) => item.to === '/recovery'),
-          NAV_ITEMS.find((item) => item.to === '/daily-review'),
-          ...ACCOUNT_ITEMS,
-        ].map((item) => {
+      <nav className="hv-bottomnav" aria-label="Primary mobile navigation">
+        {MOBILE_PRIMARY_ITEMS.map((item) => {
           const Icon = item.icon;
           return (
-            <NavLink key={item.to} to={item.to} className={({ isActive }) => (isActive ? 'active' : '')}>
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) => `hv-bottomnav__item ${isActive ? 'active' : ''}`}
+            >
               <Icon size={20} aria-hidden />
-              {item.label}
+              <span>{item.shortLabel || item.label}</span>
             </NavLink>
           );
         })}
+        <button
+          type="button"
+          className={`hv-bottomnav__item ${isMoreRouteActive || moreOpen ? 'active' : ''}`}
+          aria-expanded={moreOpen}
+          aria-haspopup="dialog"
+          onClick={() => setMoreOpen(true)}
+        >
+          <Menu size={20} aria-hidden />
+          <span>More</span>
+        </button>
       </nav>
+
+      <Drawer
+        open={moreOpen}
+        title="More destinations"
+        description={user.full_name || user.email}
+        placement="bottom"
+        onClose={() => setMoreOpen(false)}
+        footer={
+          <div className="hv-more-sheet__footer">
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={isDark ? Sun : Moon}
+              onClick={toggleTheme}
+            >
+              {isDark ? 'Light mode' : 'Dark mode'}
+            </Button>
+            <Button variant="ghost" size="sm" icon={LogOut} onClick={signOut}>
+              Sign out
+            </Button>
+          </div>
+        }
+      >
+        <div className="hv-more-sheet">
+          {secondarySections.map((section) => (
+            <div key={section.id} className="hv-more-sheet__group">
+              {section.label && <div className="hv-eyebrow">{section.label}</div>}
+              <div className="hv-more-sheet__grid">
+                {section.items.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      onClick={() => setMoreOpen(false)}
+                      className={({ isActive }) => `hv-more-sheet__link ${isActive ? 'active' : ''}`}
+                    >
+                      <Icon size={18} aria-hidden />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+
+          <div className="hv-more-sheet__group">
+            <div className="hv-eyebrow">Account</div>
+            <div className="hv-more-sheet__grid">
+              <NavLink
+                to="/notifications"
+                onClick={() => setMoreOpen(false)}
+                className={({ isActive }) => `hv-more-sheet__link ${isActive ? 'active' : ''}`}
+              >
+                <Bell size={18} aria-hidden />
+                <span>Notifications</span>
+              </NavLink>
+              {ACCOUNT_ITEMS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    onClick={() => setMoreOpen(false)}
+                    className={({ isActive }) => `hv-more-sheet__link ${isActive ? 'active' : ''}`}
+                  >
+                    <Icon size={18} aria-hidden />
+                    <span>{item.label}</span>
+                  </NavLink>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </Drawer>
     </div>
   );
 }

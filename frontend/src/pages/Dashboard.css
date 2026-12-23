@@ -1,0 +1,553 @@
+/* ---------- Dashboard layout ---------- */
+.hv-dash {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-6);
+}
+
+.hv-dash__head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-4);
+  flex-wrap: wrap;
+}
+.hv-dash__greeting {
+  font-size: clamp(28px, 3.2vw, 34px);
+  color: var(--text);
+}
+.hv-dash__date {
+  margin-top: 4px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.hv-dash__summary {
+  width: 100%;
+}
+
+.hv-dash__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.48fr) minmax(300px, 1fr);
+  gap: var(--s-8) var(--s-8);
+  align-items: start;
+}
+.hv-dash__grid--single {
+  grid-template-columns: minmax(0, 1fr);
+}
+.hv-dash__col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-7, 28px);
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .hv-dash__grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-6);
+  }
+  .hv-dash__col {
+    gap: var(--s-6);
+  }
+}
+
+/* ---------- Daily Progress MetricStrip extras ---------- */
+.hv-daily-metric__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.hv-daily-metric__link:hover {
+  color: var(--primary);
+  text-decoration: none;
+}
+.hv-daily-metric__bar {
+  margin-top: 6px;
+  max-width: 180px;
+}
+
+/* ---------- Shared widget helpers ---------- */
+.hv-w-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding-top: var(--s-2);
+  font-size: var(--text-sm);
+}
+.hv-w-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--primary);
+}
+.hv-w-link:hover {
+  text-decoration: underline;
+}
+.hv-w-meta {
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.hv-w-subhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: var(--s-3);
+  margin-top: var(--s-1);
+  border-top: 1px solid var(--hairline);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+.hv-w-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+  flex: none;
+}
+.hv-w-dot--income { background: var(--success); }
+.hv-w-dot--expense { background: var(--danger); }
+.hv-w-row-link {
+  color: var(--text);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-w-row-link:hover {
+  color: var(--primary);
+  text-decoration: none;
+}
+.hv-w-progress-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 110px;
+}
+.hv-w-progress-inline .hv-progress {
+  flex: 1;
+}
+.hv-w-progress-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.hv-w-progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hv-w-overdue {
+  color: var(--danger);
+  font-weight: 500;
+}
+.hv-w-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  flex-wrap: wrap;
+}
+.hv-w-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: var(--s-2) 0;
+}
+
+/* ---------- Distinct family: Focus Timer instrument card ---------- */
+.hv-focus-inst {
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--primary-soft) 92%, var(--surface)) 0%,
+    var(--surface) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
+  border-radius: var(--r-xl);
+  padding: var(--s-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.hv-focus-inst__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.hv-focus-inst__head h2 {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.hv-focus-inst__dial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+}
+.hv-focus-inst__clock-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.hv-focus-inst__clock {
+  font-size: 38px;
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.hv-focus-inst__controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  flex-wrap: wrap;
+}
+.hv-focus-inst__foot {
+  padding-top: var(--s-3);
+  border-top: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hv-focus-inst__stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Distinct family: Notes warm paper tray ---------- */
+.hv-notes-tray {
+  background: var(--surface-2);
+  border-radius: var(--r-xl);
+  padding: var(--s-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.hv-notes-tray__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.hv-notes-tray__head h2 {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.hv-notes-tray__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hv-notes-tray__item {
+  border-top: 1px solid var(--border);
+}
+.hv-notes-tray__item:first-child {
+  border-top: 0;
+}
+.hv-notes-tray__link {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--s-2) var(--s-2);
+  margin: 0 calc(var(--s-2) * -1);
+  border-radius: var(--r-sm);
+  color: var(--text);
+  transition: background var(--dur) var(--ease);
+}
+.hv-notes-tray__link:hover {
+  background: var(--surface);
+  text-decoration: none;
+}
+.hv-notes-tray__link strong {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-notes-tray__link span {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Distinct family: Finance outlined ledger ---------- */
+.hv-finance-ledger {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xl);
+  padding: var(--s-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+}
+.hv-finance-ledger__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+.hv-finance-ledger__head h2 {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.hv-finance-ledger__currency {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+.hv-finance-ledger__currency + .hv-finance-ledger__currency {
+  border-top: 0;
+  padding-top: 0;
+}
+.hv-finance-ledger__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hv-finance-ledger__stat span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.hv-finance-ledger__stat strong {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hv-finance-ledger__stat--income svg { color: var(--success); }
+.hv-finance-ledger__stat--expense svg { color: var(--danger); }
+.hv-finance-ledger__stat--net {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-top: var(--s-2);
+  border-top: 1px dashed var(--border);
+}
+.hv-finance-ledger__stat--net strong {
+  font-size: 17px;
+}
+.hv-finance-ledger__amount {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hv-finance-ledger__amount.is-income { color: var(--success); }
+.hv-finance-ledger__amount.is-expense { color: var(--danger); }
+
+/* ---------- Habit toggle button ---------- */
+.hv-habit-dot-btn {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1.75px solid var(--border-strong);
+  background: transparent;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  color: var(--on-primary);
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.hv-habit-dot-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+.hv-habit-dot-btn.is-done {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+.hv-habit-streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--warning);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Schedule "Next up" highlight ---------- */
+.hv-schedule-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--primary-soft);
+  border-left: 3px solid var(--primary);
+}
+.hv-schedule-next__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.hv-schedule-next__info span {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: var(--tracking-wide);
+  text-transform: uppercase;
+  color: var(--primary);
+}
+.hv-schedule-next__info strong {
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-schedule-next time {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---------- Exam countdown highlight ---------- */
+.hv-exam-next {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--accent-soft);
+  color: var(--text);
+  transition: background var(--dur) var(--ease);
+}
+.hv-exam-next:hover {
+  background: color-mix(in srgb, var(--accent-soft) 80%, var(--accent) 12%);
+  text-decoration: none;
+}
+.hv-exam-next__days {
+  min-width: 52px;
+  height: 44px;
+  padding: 0 var(--s-2);
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.hv-exam-next__info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hv-exam-next__info strong {
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-exam-next__info span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ---------- Study active banner & subject dots ---------- */
+.hv-study-active {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-md);
+  background: var(--success-soft);
+  font-size: var(--text-sm);
+}
+.hv-study-active span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hv-study-subjects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+.hv-study-subject-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* ---------- Widget customizer drawer ---------- */
+.hv-customize-list {
+  display: flex;
+  flex-direction: column;
+}
+.hv-customize-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-3) 0;
+  border-top: 1px solid var(--hairline);
+}
+.hv-customize-row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.hv-customize-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.hv-customize-row__main strong {
+  font-size: var(--text-sm);
+}
+.hv-customize-row__main span {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.hv-customize-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}

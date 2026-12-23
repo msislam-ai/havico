@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Briefcase, Plus } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, subscribeDataChange } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import Section from '../ui/Section';
+import { ListRow, ListRows } from '../ui/ListRow';
+import { ProgressBar } from '../ui/Progress';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
@@ -12,18 +14,6 @@ import ProjectFormModal from './ProjectFormModal';
 import { formatTaskDate } from '../../utils/taskDates';
 
 const STATUS_LABELS = { planning: 'Planning', active: 'Active', on_hold: 'On hold', completed: 'Completed', archived: 'Archived' };
-
-function Progress({ project }) {
-  const percent = Number(project.progress_percent) || 0;
-  return (
-    <div className="hv-project-widget__progress">
-      <div><span>{project.task_count} tasks</span><strong>{percent}%</strong></div>
-      <div className="hv-task-progress" role="progressbar" aria-label={`${project.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
-        <span style={{ width: `${percent}%` }} />
-      </div>
-    </div>
-  );
-}
 
 export default function ProjectsWidget() {
   const toast = useToast();
@@ -41,7 +31,10 @@ export default function ProjectsWidget() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return subscribeDataChange(['/tasks', '/projects'], load);
+  }, [load]);
 
   const createProject = async (project) => {
     setSaving(true);
@@ -59,62 +52,121 @@ export default function ProjectsWidget() {
 
   return (
     <>
-      <Card className="hv-widget hv-project-widget">
-        <CardHeader>
-          <h3 className="hv-widget__title">Projects</h3>
-          <Button size="sm" icon={Plus} onClick={() => setModalOpen(true)}>Quick create</Button>
-        </CardHeader>
-        <CardBody>
-          {error ? (
-            <EmptyState icon={AlertTriangle} title="Couldn't load projects" text={error.message} action={<Button size="sm" onClick={load}>Try again</Button>} />
-          ) : !data ? (
-            <div aria-busy="true"><Skeleton height={116} /></div>
-          ) : (
-            <>
-              {data.active_projects.length ? (
-                <ul className="hv-project-widget__list">
-                  {data.active_projects.slice(0, 3).map((project) => (
-                    <li key={project.id}>
-                      <Link to={`/projects/${project.id}`} className="hv-project-widget__name">
-                        <span className="hv-project-widget__dot" style={{ backgroundColor: project.color || 'var(--primary)' }} />
-                        <span>{project.name}</span>
-                      </Link>
-                      <Progress project={project} />
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="hv-project-widget__empty">No active projects yet.</p>
-              )}
-              {data.upcoming_deadlines.length > 0 && (
-                <div className="hv-project-widget__deadlines">
-                  <strong>Upcoming deadlines</strong>
+      <Section
+        ruled
+        title="Projects"
+        actions={
+          <Button size="sm" variant="ghost" icon={Plus} onClick={() => setModalOpen(true)}>
+            New
+          </Button>
+        }
+      >
+        {error ? (
+          <EmptyState
+            compact
+            icon={AlertTriangle}
+            title="Couldn't load projects"
+            text={error.message}
+            action={<Button size="sm" onClick={load}>Try again</Button>}
+          />
+        ) : !data ? (
+          <div className="hv-w-skeleton" aria-busy="true">
+            <Skeleton height={34} />
+            <Skeleton height={34} />
+          </div>
+        ) : (
+          <>
+            {data.active_projects.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {data.active_projects.slice(0, 4).map((project) => {
+                  const percent = Number(project.progress_percent) || 0;
+                  return (
+                    <ListRow
+                      key={project.id}
+                      as="li"
+                      compact
+                      control={
+                        <span
+                          className="hv-w-dot"
+                          style={{ backgroundColor: project.color || 'var(--primary)' }}
+                          aria-hidden
+                        />
+                      }
+                      title={
+                        <Link to={`/projects/${project.id}`} className="hv-w-row-link">
+                          {project.name}
+                        </Link>
+                      }
+                      sub={`${project.task_count} task${project.task_count === 1 ? '' : 's'}`}
+                      meta={
+                        <div className="hv-w-progress-inline">
+                          <ProgressBar value={percent} size="sm" label={`${project.name} progress`} />
+                          <span>{percent}%</span>
+                        </div>
+                      }
+                    />
+                  );
+                })}
+              </ListRows>
+            ) : (
+              <EmptyState
+                compact
+                icon={Briefcase}
+                title="No active projects"
+                text="Group related tasks and milestones into a project."
+                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setModalOpen(true)}>Create project</Button>}
+              />
+            )}
+
+            {data.upcoming_deadlines.length > 0 && (
+              <>
+                <div className="hv-w-subhead">Upcoming deadlines</div>
+                <ListRows>
                   {data.upcoming_deadlines.slice(0, 2).map((project) => (
-                    <Link key={project.id} to={`/projects/${project.id}`}>
-                      <span>{project.name}</span><time dateTime={project.deadline}>{formatTaskDate(project.deadline)}</time>
-                    </Link>
+                    <ListRow
+                      key={project.id}
+                      compact
+                      title={
+                        <Link to={`/projects/${project.id}`} className="hv-w-row-link">
+                          {project.name}
+                        </Link>
+                      }
+                      meta={<time dateTime={project.deadline}>{formatTaskDate(project.deadline)}</time>}
+                    />
                   ))}
-                </div>
-              )}
-              {data.recently_updated.length > 0 && (
-                <div className="hv-project-widget__recent">
-                  <span>Recently updated</span>
-                  <div>
-                    {data.recently_updated.slice(0, 3).map((project) => (
-                      <Link key={project.id} to={`/projects/${project.id}`}>
-                        <span>{project.name}</span><Badge>{STATUS_LABELS[project.status] || project.status}</Badge>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-              )}
-              <div className="hv-project-widget__footer">
-                <Link to="/projects">All projects <ArrowRight size={14} aria-hidden /></Link>
-              </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
+                </ListRows>
+              </>
+            )}
+
+            {data.recently_updated.length > 0 && data.active_projects.length === 0 && (
+              <>
+                <div className="hv-w-subhead">Recently updated</div>
+                <ListRows>
+                  {data.recently_updated.slice(0, 3).map((project) => (
+                    <ListRow
+                      key={project.id}
+                      compact
+                      title={
+                        <Link to={`/projects/${project.id}`} className="hv-w-row-link">
+                          {project.name}
+                        </Link>
+                      }
+                      meta={<Badge>{STATUS_LABELS[project.status] || project.status}</Badge>}
+                    />
+                  ))}
+                </ListRows>
+              </>
+            )}
+
+            <div className="hv-w-footer">
+              <span />
+              <Link to="/projects" className="hv-w-link">
+                All projects <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+          </>
+        )}
+      </Section>
       <ProjectFormModal open={modalOpen} onClose={() => setModalOpen(false)} onSave={createProject} saving={saving} />
     </>
   );

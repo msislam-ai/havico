@@ -3,10 +3,8 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
-  BookOpenCheck,
   CalendarDays,
   Check,
-  Clock3,
   Pencil,
   Plus,
   Trash2,
@@ -17,12 +15,15 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { localToday, shiftCalendarDate } from '../utils/calendar';
 import { formatDate } from '../utils/dateTime';
-import { Card, CardBody } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import { MetricStrip, Metric } from '../components/ui/MetricStrip';
+import { ProgressBar } from '../components/ui/Progress';
 import Modal, { ConfirmDialog } from '../components/ui/Modal';
 import ExamFormModal from '../components/study/ExamFormModal';
 import StudyPlanModal from '../components/study/StudyPlanModal';
@@ -238,12 +239,12 @@ export default function ExamDetail() {
   return (
     <div className="hv-exams-page hv-exam-detail">
       <div className="hv-exam-detail__back">
-        <Link to="/exams"><ArrowLeft size={16} aria-hidden /> All exams</Link>
+        <Link to="/exams"><ArrowLeft size={15} aria-hidden /> All exams</Link>
       </div>
       <div className="hv-page-head hv-exam-detail__head">
         <div>
           <span className="hv-exam-card__subject" style={{ '--exam-color': exam.subject_color || 'var(--primary)' }}>{exam.subject_name || 'No subject'}</span>
-          <h1>{exam.title}</h1>
+          <h1 className="hv-display">{exam.title}</h1>
           <p>
             <CalendarDays size={15} aria-hidden /> {dateLabel(exam.exam_date)}
             {exam.exam_time ? ` · ${exam.exam_time}` : ' · All day'}
@@ -258,143 +259,135 @@ export default function ExamDetail() {
 
       {error && <div className="hv-exams-error" role="alert">{error.message}<Button size="sm" onClick={load}>Retry</Button></div>}
 
-      <section className="hv-exam-detail__overview">
-        <Card><CardBody>
-          <span className="hv-exam-detail__stat-label"><Clock3 size={15} aria-hidden /> Countdown</span>
-          <strong>{exam.days_remaining < 0 ? `${Math.abs(exam.days_remaining)} days ago` : exam.days_remaining === 0 ? 'Today' : `${exam.days_remaining} days`}</strong>
-          <span className="hv-muted">{exam.days_remaining > 0 ? 'until exam day' : exam.days_remaining === 0 ? 'Your exam is today' : 'since exam day'}</span>
-        </CardBody></Card>
-        <Card><CardBody>
-          <span className="hv-exam-detail__stat-label"><BookOpenCheck size={15} aria-hidden /> Preparation</span>
-          <strong>{progress}%</strong>
-          <div className="hv-exam-progress" role="progressbar" aria-label="Exam preparation progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-            <span style={{ width: `${progress}%` }} />
-          </div>
-          <span className="hv-muted">{exam.completed} of {exam.total} checklist items complete</span>
-        </CardBody></Card>
-        <Card><CardBody>
-          <span className="hv-exam-detail__stat-label"><Trophy size={15} aria-hidden /> Priority</span>
-          <strong className="hv-exam-detail__capitalize">{exam.priority}</strong>
-          <span className="hv-muted">{exam.preparation.replace('_', ' ')}</span>
-        </CardBody></Card>
-      </section>
+      <MetricStrip label="Exam overview">
+        <Metric
+          label="Countdown"
+          value={exam.days_remaining < 0 ? `${Math.abs(exam.days_remaining)}d ago` : exam.days_remaining === 0 ? 'Today' : `${exam.days_remaining}d`}
+          sub={exam.days_remaining > 0 ? 'until exam day' : exam.days_remaining === 0 ? 'Your exam is today' : 'since exam day'}
+          tone={exam.days_remaining >= 0 && exam.days_remaining <= 3 ? 'danger' : 'primary'}
+        />
+        <Metric
+          label="Preparation"
+          value={`${progress}%`}
+          sub={`${exam.completed} of ${exam.total} checklist items`}
+          tone={progress === 100 && exam.total > 0 ? 'success' : undefined}
+        />
+        <Metric
+          label="Priority"
+          value={<span className="hv-exam-detail__capitalize">{exam.priority}</span>}
+          sub={exam.preparation.replace('_', ' ')}
+        />
+      </MetricStrip>
+
+      <ProgressBar value={progress} max={100} label="Exam preparation progress" tone={progress === 100 ? 'success' : undefined} />
 
       <div className="hv-exam-detail__grid">
-        <Card className="hv-exam-detail__section">
-          <div className="hv-card__header">
-            <div><h2>Syllabus checklist</h2><p>{exam.syllabus_percent}% complete</p></div>
-            <Badge>{exam.syllabus_completed}/{exam.syllabus_total}</Badge>
-          </div>
-          <CardBody>
-            {exam.syllabus && <p className="hv-exam-detail__notes">{exam.syllabus}</p>}
-            <form className="hv-exam-inline-form" onSubmit={addSyllabusTopic}>
-              <Field label="Add topic from Study" as="select" value={studyTopicId} onChange={(event) => setStudyTopicId(event.target.value)} disabled={!exam.subject_id}>
-                <option value="">Custom syllabus topic</option>
-                {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
-              </Field>
-              <Field label="Topic title" value={syllabusTitle} onChange={(event) => setSyllabusTitle(event.target.value)} placeholder={studyTopicId ? 'Optional title override' : 'Enter a syllabus topic'} required={!studyTopicId} />
-              <Button variant="primary" icon={Plus} type="submit">Add topic</Button>
-            </form>
-            {detail.syllabus_topics.length ? (
-              <div className="hv-exam-checklist">
-                {detail.syllabus_topics.map((item) => (
-                  <div className="hv-exam-checklist__row" key={item.id}>
-                    <span className={item.status === 'done' ? 'is-done' : ''}>{item.title}</span>
-                    {item.study_topic_id && <small>Linked to Study</small>}
-                    <Field label={`Status for ${item.title}`} className="hv-exam-checklist__status" as="select" value={item.status} onChange={(event) => updateSyllabusStatus(item, event.target.value)}>
-                      <option value="not_started">Not started</option>
-                      <option value="in_progress">In progress</option>
-                      <option value="done">Completed</option>
-                    </Field>
-                    <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingEntry({ type: 'syllabus', item })} aria-label={`Remove ${item.title}`}><Trash2 size={14} aria-hidden /></Button>
-                  </div>
-                ))}
-              </div>
-            ) : <p className="hv-exam-detail__empty">Add a syllabus topic to track preparation progress.</p>}
-          </CardBody>
-        </Card>
-
-        <Card className="hv-exam-detail__section">
-          <div className="hv-card__header">
-            <div><h2>Revision checklist</h2><p>Keep revision sessions organized.</p></div>
-            <Badge>{exam.revision_completed}/{exam.revision_total}</Badge>
-          </div>
-          <CardBody>
-            <form className="hv-exam-inline-form hv-exam-inline-form--revision" onSubmit={addRevision}>
-              <Field label="New revision item" value={revisionTitle} onChange={(event) => setRevisionTitle(event.target.value)} placeholder="e.g. Review chapter 4" required maxLength={200} />
-              <Button variant="primary" icon={Plus} type="submit">Add</Button>
-            </form>
-            {detail.revision_items.length ? (
-              <div className="hv-exam-checklist">
-                {detail.revision_items.map((item) => (
-                  <div className={`hv-exam-checklist__row ${item.completed ? 'is-completed' : ''}`} key={item.id}>
-                    <button className="hv-exam-checklist__toggle" type="button" onClick={() => toggleRevision(item)} aria-label={`${item.completed ? 'Mark incomplete' : 'Complete'} ${item.title}`}>
-                      {item.completed && <Check size={15} aria-hidden />}
-                    </button>
-                    <span className={item.completed ? 'is-done' : ''}>{item.title}</span>
-                    <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingEntry({ type: 'revision', item })} aria-label={`Remove ${item.title}`}><Trash2 size={14} aria-hidden /></Button>
-                  </div>
-                ))}
-              </div>
-            ) : <p className="hv-exam-detail__empty">No revision items yet.</p>}
-          </CardBody>
-        </Card>
-
-        <Card className="hv-exam-detail__section">
-          <div className="hv-card__header">
-            <div><h2>Study plan</h2><p>Planned blocks link to Study Management; actual focus sessions stay in Focus Timer.</p></div>
-            <Button size="sm" variant="secondary" icon={Plus} onClick={() => { setEditingPlan(null); setPlanOpen(true); }} disabled={!canPlanStudy}>Plan study</Button>
-          </div>
-          <CardBody>
-            {plans.length ? (
-              <div className="hv-exam-study-plans">
-                {plans.map((plan) => (
-                  <div className="hv-exam-study-plan" key={plan.id}>
-                    <CalendarDays size={16} aria-hidden />
-                    <div><strong>{plan.topic_title || plan.subject_name}</strong><span>{dateLabel(plan.planned_date)} · {plan.planned_min} min</span></div>
-                    <Badge>{plan.status}</Badge>
-                    <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingPlan(plan); setPlanOpen(true); }} aria-label="Edit study block"><Pencil size={14} aria-hidden /></Button>
-                    <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingPlan(plan)} aria-label="Delete study block"><Trash2 size={14} aria-hidden /></Button>
-                  </div>
-                ))}
-              </div>
-            ) : <p className="hv-exam-detail__empty">{exam.exam_date < today ? 'The exam has passed; planned study history remains available above.' : canPlanStudy ? 'Plan a study block leading up to this exam.' : 'Assign an active Study subject to this exam to create linked Study plans.'}</p>}
-          </CardBody>
-        </Card>
-
-        <Card className="hv-exam-detail__section">
-          <div className="hv-card__header">
-            <div><h2>Exam details</h2><p>Instructions and personal notes.</p></div>
-          </div>
-          <CardBody>
-            <div className="hv-exam-detail__copy">
-              <div><strong>Exam type</strong><p className="hv-exam-detail__capitalize">{exam.exam_type}</p></div>
-              {exam.instructions && <div><strong>Instructions</strong><p>{exam.instructions}</p></div>}
-              {exam.location && <div><strong>Location</strong><p>{exam.location}</p></div>}
-              {exam.notes && <div><strong>Notes</strong><p>{exam.notes}</p></div>}
-              {!exam.instructions && !exam.location && !exam.notes && <p className="hv-exam-detail__empty">No additional details.</p>}
+        <Section
+          title="Syllabus checklist"
+          subtitle={`${exam.syllabus_percent}% complete`}
+          ruled
+          actions={<Badge>{exam.syllabus_completed}/{exam.syllabus_total}</Badge>}
+        >
+          {exam.syllabus && <p className="hv-exam-detail__notes">{exam.syllabus}</p>}
+          <form className="hv-exam-inline-form" onSubmit={addSyllabusTopic}>
+            <Field label="Add topic from Study" as="select" value={studyTopicId} onChange={(event) => setStudyTopicId(event.target.value)} disabled={!exam.subject_id}>
+              <option value="">Custom syllabus topic</option>
+              {topics.map((topic) => <option key={topic.id} value={topic.id}>{topic.title}</option>)}
+            </Field>
+            <Field label="Topic title" value={syllabusTitle} onChange={(event) => setSyllabusTitle(event.target.value)} placeholder={studyTopicId ? 'Optional title override' : 'Enter a syllabus topic'} required={!studyTopicId} />
+            <Button variant="primary" icon={Plus} type="submit">Add topic</Button>
+          </form>
+          {detail.syllabus_topics.length ? (
+            <div className="hv-exam-checklist">
+              {detail.syllabus_topics.map((item) => (
+                <div className="hv-exam-checklist__row" key={item.id}>
+                  <span className={item.status === 'done' ? 'is-done' : ''}>{item.title}</span>
+                  {item.study_topic_id && <small>Linked to Study</small>}
+                  <Field label={`Status for ${item.title}`} className="hv-exam-checklist__status" as="select" value={item.status} onChange={(event) => updateSyllabusStatus(item, event.target.value)}>
+                    <option value="not_started">Not started</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="done">Completed</option>
+                  </Field>
+                  <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingEntry({ type: 'syllabus', item })} aria-label={`Remove ${item.title}`}><Trash2 size={14} aria-hidden /></Button>
+                </div>
+              ))}
             </div>
-          </CardBody>
-        </Card>
+          ) : <p className="hv-exam-detail__empty">Add a syllabus topic to track preparation progress.</p>}
+        </Section>
 
-        <Card className="hv-exam-detail__section">
-          <div className="hv-card__header">
-            <div><h2>Results</h2><p>Results are optional and can be recorded when available.</p></div>
-            <Button size="sm" variant="secondary" icon={Trophy} onClick={() => setResultOpen(true)}>Record result</Button>
-          </div>
-          <CardBody>
-            <div className="hv-exam-detail__copy">
-              {exam.obtained_marks !== null || exam.total_marks !== null || exam.grade ? (
-                <>
-                  {(exam.obtained_marks !== null || exam.total_marks !== null) && <div><strong>Marks</strong><p>{exam.obtained_marks ?? '—'} / {exam.total_marks ?? '—'}</p></div>}
-                  {exam.grade && <div><strong>Grade</strong><p>{exam.grade}</p></div>}
-                  {exam.result_date && <div><strong>Result date</strong><p>{dateLabel(exam.result_date)}</p></div>}
-                  {exam.performance_notes && <div><strong>Performance notes</strong><p>{exam.performance_notes}</p></div>}
-                </>
-              ) : <p className="hv-exam-detail__empty">No result recorded.</p>}
+        <Section
+          title="Revision checklist"
+          subtitle="Keep revision sessions organized."
+          ruled
+          actions={<Badge>{exam.revision_completed}/{exam.revision_total}</Badge>}
+        >
+          <form className="hv-exam-inline-form hv-exam-inline-form--revision" onSubmit={addRevision}>
+            <Field label="New revision item" value={revisionTitle} onChange={(event) => setRevisionTitle(event.target.value)} placeholder="e.g. Review chapter 4" required maxLength={200} />
+            <Button variant="primary" icon={Plus} type="submit">Add</Button>
+          </form>
+          {detail.revision_items.length ? (
+            <div className="hv-exam-checklist">
+              {detail.revision_items.map((item) => (
+                <div className={`hv-exam-checklist__row ${item.completed ? 'is-completed' : ''}`} key={item.id}>
+                  <button className="hv-exam-checklist__toggle" type="button" onClick={() => toggleRevision(item)} aria-label={`${item.completed ? 'Mark incomplete' : 'Complete'} ${item.title}`}>
+                    {item.completed && <Check size={14} aria-hidden />}
+                  </button>
+                  <span className={item.completed ? 'is-done' : ''}>{item.title}</span>
+                  <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingEntry({ type: 'revision', item })} aria-label={`Remove ${item.title}`}><Trash2 size={14} aria-hidden /></Button>
+                </div>
+              ))}
             </div>
-          </CardBody>
-        </Card>
+          ) : <p className="hv-exam-detail__empty">No revision items yet.</p>}
+        </Section>
+
+        <Section
+          title="Study plan"
+          subtitle="Planned blocks link to Study Management; actual sessions stay in Focus Timer."
+          ruled
+          actions={<Button size="sm" variant="secondary" icon={Plus} onClick={() => { setEditingPlan(null); setPlanOpen(true); }} disabled={!canPlanStudy}>Plan study</Button>}
+        >
+          {plans.length ? (
+            <div className="hv-exam-study-plans">
+              {plans.map((plan) => (
+                <div className="hv-exam-study-plan" key={plan.id}>
+                  <CalendarDays size={16} aria-hidden />
+                  <div><strong>{plan.topic_title || plan.subject_name}</strong><span>{dateLabel(plan.planned_date)} · {plan.planned_min} min</span></div>
+                  <Badge>{plan.status}</Badge>
+                  <Button variant="ghost" size="sm" iconOnly onClick={() => { setEditingPlan(plan); setPlanOpen(true); }} aria-label="Edit study block"><Pencil size={14} aria-hidden /></Button>
+                  <Button variant="ghost" size="sm" iconOnly onClick={() => setDeletingPlan(plan)} aria-label="Delete study block"><Trash2 size={14} aria-hidden /></Button>
+                </div>
+              ))}
+            </div>
+          ) : <p className="hv-exam-detail__empty">{exam.exam_date < today ? 'The exam has passed; planned study history remains available above.' : canPlanStudy ? 'Plan a study block leading up to this exam.' : 'Assign an active Study subject to this exam to create linked Study plans.'}</p>}
+        </Section>
+
+        <Section title="Exam details" subtitle="Instructions and personal notes." ruled>
+          <div className="hv-exam-detail__copy">
+            <div><strong>Exam type</strong><p className="hv-exam-detail__capitalize">{exam.exam_type}</p></div>
+            {exam.instructions && <div><strong>Instructions</strong><p>{exam.instructions}</p></div>}
+            {exam.location && <div><strong>Location</strong><p>{exam.location}</p></div>}
+            {exam.notes && <div><strong>Notes</strong><p>{exam.notes}</p></div>}
+            {!exam.instructions && !exam.location && !exam.notes && <p className="hv-exam-detail__empty">No additional details.</p>}
+          </div>
+        </Section>
+
+        <Section
+          title="Results"
+          subtitle="Optional — record when available."
+          ruled
+          actions={<Button size="sm" variant="secondary" icon={Trophy} onClick={() => setResultOpen(true)}>Record result</Button>}
+        >
+          <div className="hv-exam-detail__copy">
+            {exam.obtained_marks !== null || exam.total_marks !== null || exam.grade ? (
+              <>
+                {(exam.obtained_marks !== null || exam.total_marks !== null) && <div><strong>Marks</strong><p>{exam.obtained_marks ?? '—'} / {exam.total_marks ?? '—'}</p></div>}
+                {exam.grade && <div><strong>Grade</strong><p>{exam.grade}</p></div>}
+                {exam.result_date && <div><strong>Result date</strong><p>{dateLabel(exam.result_date)}</p></div>}
+                {exam.performance_notes && <div><strong>Performance notes</strong><p>{exam.performance_notes}</p></div>}
+              </>
+            ) : <p className="hv-exam-detail__empty">No result recorded.</p>}
+          </div>
+        </Section>
       </div>
 
       <ExamFormModal open={editing} onClose={() => setEditing(false)} exam={exam} subjects={subjects} date={today} onSave={saveExam} saving={saving} />

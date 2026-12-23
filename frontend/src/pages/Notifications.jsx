@@ -8,13 +8,15 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { NOTIFICATION_CATEGORIES } from '../components/notifications/NotificationPreferences';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
-import Button from '../components/ui/Button';
-import Field from '../components/ui/Field';
-import EmptyState from '../components/ui/EmptyState';
-import Skeleton from '../components/ui/Skeleton';
 import Badge from '../components/ui/Badge';
+import Button from '../components/ui/Button';
+import EmptyState from '../components/ui/EmptyState';
+import Field from '../components/ui/Field';
 import { ConfirmDialog } from '../components/ui/Modal';
+import Section from '../components/ui/Section';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import HintBanner from '../components/ui/HintBanner';
+import Skeleton from '../components/ui/Skeleton';
 import './Notifications.css';
 
 const CATEGORY_LABELS = {
@@ -308,63 +310,85 @@ function NotificationsPane({ timezone }) {
   };
 
   if (error) {
-    return <Card><CardBody><EmptyState title="Couldn't load notifications" text={error.message} action={<Button variant="primary" onClick={() => load()}>Try again</Button>} /></CardBody></Card>;
+    return (
+      <Section title="Inbox" ruled>
+        <EmptyState
+          title="Couldn't load notifications"
+          text={error.message}
+          action={<Button variant="primary" onClick={() => load()}>Try again</Button>}
+        />
+      </Section>
+    );
   }
 
   return (
     <>
-      <Card className="hv-notifications-page__inbox">
-        <CardHeader>
-          <div className="hv-notifications-page__inbox-head">
-            <div><h2>Inbox</h2><p className="hv-muted">{unreadCount} unread</p></div>
-            <div className="hv-notifications-page__actions">
-              <Button size="sm" variant="secondary" icon={CheckCheck} disabled={!unreadCount} onClick={markAllRead}>Mark all read</Button>
-              <Button size="sm" variant="ghost" icon={Trash2} disabled={!items?.some((item) => item.read_at)} onClick={() => setDeleteConfirm(true)}>Delete read</Button>
-            </div>
+      <Section
+        title="Inbox"
+        subtitle={`${unreadCount} unread`}
+        ruled
+        actions={(
+          <div className="hv-notifications-page__actions">
+            <Button size="sm" variant="secondary" icon={CheckCheck} disabled={!unreadCount} onClick={markAllRead}>Mark all read</Button>
+            <Button size="sm" variant="ghost" icon={Trash2} disabled={!items?.some((item) => item.read_at)} onClick={() => setDeleteConfirm(true)}>Delete read</Button>
           </div>
-        </CardHeader>
-        <CardBody>
-          <div className="hv-notifications-page__filters">
-            <Field label="Category" as="select" value={category} onChange={(event) => setCategory(event.target.value)}>
-              <option value="">All categories</option>
-              {Object.entries(CATEGORY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </Field>
-            <label className="hv-row hv-notifications-page__unread">
-              <span>Unread only</span>
-              <span className="hv-switch"><input type="checkbox" checked={unreadOnly} onChange={(event) => setUnreadOnly(event.target.checked)} aria-label="Show unread notifications only" /><span /></span>
-            </label>
+        )}
+      >
+        <div className="hv-notifications-page__filters">
+          <Field label="Category" as="select" value={category} onChange={(event) => setCategory(event.target.value)}>
+            <option value="">All categories</option>
+            {Object.entries(CATEGORY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </Field>
+          <label className="hv-row hv-notifications-page__unread">
+            <span>Unread only</span>
+            <span className="hv-switch">
+              <input
+                type="checkbox"
+                checked={unreadOnly}
+                onChange={(event) => setUnreadOnly(event.target.checked)}
+                aria-label="Show unread notifications only"
+              />
+              <span />
+            </span>
+          </label>
+        </div>
+
+        {!items ? (
+          <div aria-busy="true"><Skeleton height={280} /></div>
+        ) : items.length ? (
+          <ul className="hv-notifications-center-list">
+            {items.map((item) => (
+              <li key={item.id} className={item.read_at ? '' : 'is-unread'}>
+                <button type="button" className="hv-notifications-center-item" onClick={() => openItem(item)}>
+                  <span className="hv-notifications-center-item__top">
+                    <strong>{item.title}</strong>
+                    <Badge tone={item.read_at ? undefined : 'primary'}>{CATEGORY_LABELS[item.type] || item.type}</Badge>
+                  </span>
+                  {item.body && <span className="hv-notifications-center-item__body">{item.body}</span>}
+                  <time dateTime={item.created_at}>
+                    {new Date(item.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })}
+                  </time>
+                </button>
+                <div className="hv-notifications-center-item__actions">
+                  {!item.read_at && (
+                    <Button size="sm" variant="ghost" icon={Check} iconOnly aria-label={`Mark ${item.title} read`} onClick={() => markRead(item)} />
+                  )}
+                  <Button size="sm" variant="ghost" icon={Trash2} iconOnly aria-label={`Delete ${item.title}`} onClick={() => deleteNotification(item)} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState icon={Bell} title="You're all caught up" text="New reminders and notifications will appear here." />
+        )}
+
+        {nextCursor && (
+          <div className="hv-notifications-page__load-more">
+            <Button variant="secondary" icon={ChevronDown} loading={loadingMore} onClick={() => load(nextCursor, true)}>Load more</Button>
           </div>
-          {!items ? (
-            <div aria-busy="true"><Skeleton height={280} /></div>
-          ) : items.length ? (
-            <ul className="hv-notifications-center-list">
-              {items.map((item) => (
-                <li key={item.id} className={item.read_at ? '' : 'is-unread'}>
-                  <button type="button" className="hv-notifications-center-item" onClick={() => openItem(item)}>
-                    <span className="hv-notifications-center-item__top">
-                      <strong>{item.title}</strong>
-                      <Badge tone={item.read_at ? undefined : 'primary'}>{CATEGORY_LABELS[item.type] || item.type}</Badge>
-                    </span>
-                    {item.body && <span className="hv-notifications-center-item__body">{item.body}</span>}
-                    <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })}</time>
-                  </button>
-                  <div className="hv-notifications-center-item__actions">
-                    {!item.read_at && <Button size="sm" variant="ghost" icon={Check} iconOnly aria-label={`Mark ${item.title} read`} onClick={() => markRead(item)} />}
-                    <Button size="sm" variant="ghost" icon={Trash2} iconOnly aria-label={`Delete ${item.title}`} onClick={() => deleteNotification(item)} />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState icon={Bell} title="You're all caught up" text="New reminders and notifications will appear here." />
-          )}
-          {nextCursor && (
-            <div className="hv-notifications-page__load-more">
-              <Button variant="secondary" icon={ChevronDown} loading={loadingMore} onClick={() => load(nextCursor, true)}>Load more</Button>
-            </div>
-          )}
-        </CardBody>
-      </Card>
+        )}
+      </Section>
+
       <ConfirmDialog
         open={deleteConfirm}
         title="Delete read notifications?"
@@ -441,58 +465,70 @@ function RemindersPane({ timezone }) {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <div className="hv-notifications-page__inbox-head">
-            <div><h2>Reminders</h2><p className="hv-muted">In-app delivery is always available. Browser push is optional.</p></div>
-            <div className="hv-notifications-page__actions">
-              <Field label="Reminder status" as="select" value={filter} onChange={(event) => setFilter(event.target.value)}>
-                <option value="active">Active</option>
-                <option value="paused">Paused</option>
-                <option value="all">All reminders</option>
-              </Field>
-              <Button variant="primary" icon={Plus} onClick={() => setForm({ id: null, initial: EMPTY_FORM })}>New reminder</Button>
-            </div>
+      <Section
+        title="Reminders"
+        subtitle="In-app delivery is always available. Browser push is optional."
+        ruled
+        actions={(
+          <div className="hv-notifications-page__actions">
+            <Field label="Reminder status" as="select" value={filter} onChange={(event) => setFilter(event.target.value)}>
+              <option value="active">Active</option>
+              <option value="paused">Paused</option>
+              <option value="all">All reminders</option>
+            </Field>
+            <Button variant="primary" icon={Plus} onClick={() => setForm({ id: null, initial: EMPTY_FORM })}>New reminder</Button>
           </div>
-        </CardHeader>
-        <CardBody>
-          {form && <ReminderForm key={form.id || 'new'} initial={form.initial} onSave={save} onCancel={() => setForm(null)} saving={saving} />}
-          {error ? (
-            <EmptyState title="Couldn't load reminders" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} />
-          ) : !reminders ? (
-            <div aria-busy="true"><Skeleton height={240} /></div>
-          ) : reminders.length ? (
-            <ul className="hv-reminders-list">
-              {reminders.map((reminder) => (
-                <li key={reminder.id} className={`hv-reminder-row is-${reminder.status}`}>
-                  <div className="hv-reminder-row__icon"><CalendarClock size={18} aria-hidden /></div>
-                  <div className="hv-reminder-row__main">
-                    <strong>{reminder.title}</strong>
-                    {reminder.message && <span>{reminder.message}</span>}
-                    <div className="hv-reminder-row__meta">
-                      <Badge>{CATEGORY_LABELS[reminder.category]}</Badge>
-                      <span><Clock3 size={13} aria-hidden /> {new Date(`${String(reminder.scheduled_at).replace(' ', 'T')}Z`).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })}</span>
-                      <span>{recurrenceLabel(reminder.recurrence)}</span>
-                      <Badge tone={reminder.status === 'active' ? 'success' : undefined}>{reminder.status}</Badge>
-                    </div>
+        )}
+      >
+        {form && <ReminderForm key={form.id || 'new'} initial={form.initial} onSave={save} onCancel={() => setForm(null)} saving={saving} />}
+        {error ? (
+          <EmptyState
+            title="Couldn't load reminders"
+            text={error.message}
+            action={<Button variant="primary" onClick={load}>Try again</Button>}
+          />
+        ) : !reminders ? (
+          <div aria-busy="true"><Skeleton height={240} /></div>
+        ) : reminders.length ? (
+          <ul className="hv-reminders-list">
+            {reminders.map((reminder) => (
+              <li key={reminder.id} className={`hv-reminder-row is-${reminder.status}`}>
+                <div className="hv-reminder-row__icon"><CalendarClock size={18} aria-hidden /></div>
+                <div className="hv-reminder-row__main">
+                  <strong>{reminder.title}</strong>
+                  {reminder.message && <span>{reminder.message}</span>}
+                  <div className="hv-reminder-row__meta">
+                    <Badge>{CATEGORY_LABELS[reminder.category]}</Badge>
+                    <span>
+                      <Clock3 size={13} aria-hidden />{' '}
+                      {new Date(`${String(reminder.scheduled_at).replace(' ', 'T')}Z`).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short', timeZone: timezone })}
+                    </span>
+                    <span>{recurrenceLabel(reminder.recurrence)}</span>
+                    <Badge tone={reminder.status === 'active' ? 'success' : undefined}>{reminder.status}</Badge>
                   </div>
-                  <div className="hv-reminder-row__actions">
-                    {['active', 'paused'].includes(reminder.status) && (
-                      <>
-                        <Button size="sm" variant="ghost" icon={Pencil} iconOnly aria-label={`Edit ${reminder.title}`} onClick={() => setForm({ id: reminder.id, initial: reminderForm(reminder, timezone) })} />
-                        <Button size="sm" variant="ghost" icon={reminder.status === 'active' ? BellOff : Bell} iconOnly aria-label={`${reminder.status === 'active' ? 'Pause' : 'Resume'} ${reminder.title}`} onClick={() => setStatus(reminder, reminder.status === 'active' ? 'paused' : 'active')} />
-                        <Button size="sm" variant="ghost" icon={X} iconOnly aria-label={`Cancel ${reminder.title}`} onClick={() => setDeleting(reminder)} />
-                      </>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyState icon={CalendarClock} title="No reminders yet" text="Create a reminder for a task, event, goal, habit, project, exam, focus session or anything else." action={<Button variant="primary" icon={Plus} onClick={() => setForm({ id: null, initial: EMPTY_FORM })}>Create reminder</Button>} />
-          )}
-        </CardBody>
-      </Card>
+                </div>
+                <div className="hv-reminder-row__actions">
+                  {['active', 'paused'].includes(reminder.status) && (
+                    <>
+                      <Button size="sm" variant="ghost" icon={Pencil} iconOnly aria-label={`Edit ${reminder.title}`} onClick={() => setForm({ id: reminder.id, initial: reminderForm(reminder, timezone) })} />
+                      <Button size="sm" variant="ghost" icon={reminder.status === 'active' ? BellOff : Bell} iconOnly aria-label={`${reminder.status === 'active' ? 'Pause' : 'Resume'} ${reminder.title}`} onClick={() => setStatus(reminder, reminder.status === 'active' ? 'paused' : 'active')} />
+                      <Button size="sm" variant="ghost" icon={X} iconOnly aria-label={`Cancel ${reminder.title}`} onClick={() => setDeleting(reminder)} />
+                    </>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <EmptyState
+            icon={CalendarClock}
+            title="No reminders yet"
+            text="Create a reminder for a task, event, goal, habit, project, exam, focus session or anything else."
+            action={<Button variant="primary" icon={Plus} onClick={() => setForm({ id: null, initial: EMPTY_FORM })}>Create reminder</Button>}
+          />
+        )}
+      </Section>
+
       <ConfirmDialog
         open={Boolean(deleting)}
         title="Cancel reminder?"
@@ -511,32 +547,39 @@ export default function Notifications() {
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') === 'reminders' ? 'reminders' : 'inbox';
   const timezone = profile.user.timezone;
-  const tabs = useMemo(() => [['inbox', 'Inbox'], ['reminders', 'Reminders']], []);
+  const tabs = useMemo(() => [
+    { value: 'inbox', label: 'Inbox' },
+    { value: 'reminders', label: 'Reminders' },
+  ], []);
 
   return (
-    <>
+    <div className="hv-notifications-page">
       <div className="hv-page-head">
         <div>
-          <h1>Notification Center</h1>
+          <h1 className="hv-display">Notification Center</h1>
           <p>Manage your notifications and scheduled reminders.</p>
         </div>
-        <Link className="hv-btn hv-btn--secondary" to="/settings#notifications">Notification settings <ChevronRight size={16} aria-hidden /></Link>
+        <Link className="hv-btn hv-btn--secondary" to="/settings#notifications">
+          Notification settings <ChevronRight size={16} aria-hidden />
+        </Link>
       </div>
-      <div className="hv-notifications-page__tabs" role="tablist" aria-label="Notification center sections">
-        {tabs.map(([value, label]) => (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === value}
-            className={tab === value ? 'is-active' : ''}
-            key={value}
-            onClick={() => setSearchParams(value === 'inbox' ? {} : { tab: value })}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+
+      <HintBanner
+        id="notifications-intro"
+        title="In-app reminders always work"
+        text="Scheduled reminders appear in your inbox even when browser push is off. Customize categories and quiet hours anytime in Settings."
+      />
+
+      <SegmentedTabs
+        className="hv-notifications-page__tabs"
+        variant="underline"
+        tabs={tabs}
+        value={tab}
+        onChange={(value) => setSearchParams(value === 'inbox' ? {} : { tab: value })}
+        label="Notification center sections"
+      />
+
       {tab === 'inbox' ? <NotificationsPane timezone={timezone} /> : <RemindersPane timezone={timezone} />}
-    </>
+    </div>
   );
 }

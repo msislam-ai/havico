@@ -14,15 +14,18 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { CURRENCIES } from '../config/navigation';
 import { currentMonth, formatMoney, monthEnd, monthStartOffset } from '../utils/finance';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { FinanceBudgetModal, FinanceTransactionModal } from '../components/finance/FinanceModals';
 import SavingsGoals from '../components/finance/SavingsGoals';
+import HintBanner from '../components/ui/HintBanner';
 import './Finance.css';
 
 const dateToday = () => {
@@ -89,9 +92,13 @@ function BudgetCard({ budget, warningPercent, onEdit, onDelete }) {
         <span>Spent <strong>{formatMoney(budget.spent, budget.currency)}</strong></span>
         <span>Limit <strong>{formatMoney(budget.amount, budget.currency)}</strong></span>
       </div>
-      <div className={`hv-finance-budget__progress ${budget.warning === 'overspent' ? 'is-over' : ''}`} role="progressbar" aria-label={`${label} usage`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, percent)}>
-        <span style={{ width: `${Math.min(100, percent)}%` }} />
-      </div>
+      <ProgressBar
+        value={Math.min(100, percent)}
+        max={100}
+        size="sm"
+        tone={budget.warning === 'overspent' ? 'danger' : budget.warning === 'approaching' ? 'warning' : 'success'}
+        label={`${label} usage`}
+      />
       <div className="hv-finance-budget__foot">
         <span>{percent.toFixed(1)}% used · {formatMoney(budget.remaining, budget.currency)} remaining</span>
         <span className="hv-finance-budget__actions">
@@ -170,9 +177,7 @@ function CategoryManager({ categories, onChanged }) {
 
   return (
     <>
-      <Card>
-        <CardHeader><h2>Categories</h2></CardHeader>
-        <CardBody>
+      <Section title="Categories" ruled>
           <form className="hv-finance-category-form" onSubmit={add}>
             <Field label="Type" as="select" value={type} onChange={(event) => setType(event.target.value)}>
               <option value="expense">Expense</option>
@@ -217,8 +222,7 @@ function CategoryManager({ categories, onChanged }) {
             ))}
           </div>
           <p className="hv-muted hv-finance-category-note">Renaming updates linked transactions and budgets. Categories in use cannot be deleted.</p>
-        </CardBody>
-      </Card>
+      </Section>
       <ConfirmDialog
         open={!!deleting}
         title="Delete category?"
@@ -373,7 +377,7 @@ export default function Finance() {
     ...(transactions || []).map((item) => item.currency),
   ].filter(Boolean))].sort();
   const monthlyRows = new Map(
-    (analytics?.monthly || [])
+    (Array.isArray(analytics?.monthly) ? analytics.monthly : [])
       .filter((row) => row.currency === chartCurrency)
       .map((row) => [row.month, row])
   );
@@ -388,13 +392,15 @@ export default function Finance() {
       expense_percent: 0,
     };
   });
-  const categorySeries = (analytics?.expense_categories || []).filter((row) => row.currency === chartCurrency);
+  const categorySeries = (Array.isArray(analytics?.expense_categories) ? analytics.expense_categories : []).filter(
+    (row) => row.currency === chartCurrency
+  );
 
   return (
-    <>
+    <div className="hv-finance-page">
       <div className="hv-page-head">
         <div>
-          <h1>Personal finance</h1>
+          <h1 className="hv-display">Personal finance</h1>
           <p>Understand your income, spending, and monthly budgets. No account balances or currency conversion are assumed.</p>
         </div>
         <div className="hv-finance-page-actions">
@@ -402,6 +408,12 @@ export default function Finance() {
           <Button variant="primary" icon={Plus} onClick={() => { setEditingBudget(null); setBudgetModal(true); }}>Create budget</Button>
         </div>
       </div>
+
+      <HintBanner
+        id="finance-intro"
+        title="No hidden currency conversion"
+        text="Totals, budgets, and savings goals stay separated by currency so your numbers always match what you actually recorded."
+      />
 
       <div className="hv-finance-period">
         <Field label="Overview month" type="month" value={month} onChange={(event) => { setMonth(event.target.value); setFrom(`${event.target.value}-01`); setTo(monthEnd(event.target.value)); }} />
@@ -411,81 +423,75 @@ export default function Finance() {
       {summaryError ? (
         <Card><EmptyState icon={AlertTriangle} title="Couldn't load your financial overview" text={summaryError.message} action={<Button variant="primary" onClick={loadSummary}>Try again</Button>} /></Card>
       ) : !summary ? (
-        <div className="hv-finance-summary" aria-busy="true">{[0, 1, 2, 3].map((item) => <Card key={item}><CardBody><Skeleton height={86} /></CardBody></Card>)}</div>
+        <div className="hv-finance-summary" aria-busy="true">{[0, 1].map((item) => <Skeleton key={item} height={140} />)}</div>
       ) : (
         <div className="hv-finance-summary">
           {totalsRows.map(({ currency, totals, budgetRemaining }) => (
-            <Card key={currency} className="hv-finance-summary-card">
-              <CardBody>
-                <div className="hv-finance-summary-card__head"><strong>{currency}</strong><Wallet size={16} aria-hidden /></div>
-                <div className="hv-finance-summary-card__values">
-                  <span>Income <strong>{formatMoney(totals?.income || '0', currency)}</strong></span>
-                  <span>Expenses <strong>{formatMoney(totals?.expenses || '0', currency)}</strong></span>
-                  <span>Net cash flow <strong>{formatMoney(totals?.net_cash_flow || '0', currency)}</strong></span>
-                  <span>Budget remaining <strong>{budgetRemaining ? formatMoney(budgetRemaining.remaining, currency) : 'Not set'}</strong></span>
-                </div>
-              </CardBody>
-            </Card>
+            <article key={currency} className="hv-finance-summary-card">
+              <div className="hv-finance-summary-card__head"><strong>{currency}</strong><Wallet size={16} aria-hidden /></div>
+              <div className="hv-finance-summary-card__values">
+                <span>Income <strong className="is-income">{formatMoney(totals?.income || '0', currency)}</strong></span>
+                <span>Expenses <strong>{formatMoney(totals?.expenses || '0', currency)}</strong></span>
+                <span>Net cash flow <strong>{formatMoney(totals?.net_cash_flow || '0', currency)}</strong></span>
+                <span>Budget remaining <strong>{budgetRemaining ? formatMoney(budgetRemaining.remaining, currency) : 'Not set'}</strong></span>
+              </div>
+            </article>
           ))}
         </div>
       )}
 
       <div className="hv-finance-layout">
-        <section className="hv-finance-primary">
-          <Card>
-            <CardHeader>
-              <h2>Monthly overview</h2>
-              <Field label="Chart currency" as="select" value={chartCurrency} onChange={(event) => setChartCurrency(event.target.value)}>
+        <div className="hv-finance-primary">
+          <Section
+            title="Monthly overview"
+            subtitle="Last 12 months of income and expenses"
+            ruled
+            actions={(
+              <Field label="Chart currency" className="hv-finance-chart-currency" as="select" value={chartCurrency} onChange={(event) => setChartCurrency(event.target.value)}>
                 {currencyOptions.map((code) => <option key={code} value={code}>{code}</option>)}
               </Field>
-            </CardHeader>
-            <CardBody>
-              {monthlySeries.length ? (
-                <div className="hv-finance-chart" role="list" aria-label={`Monthly income and expenses in ${chartCurrency}`}>
-                  {monthlySeries.map((row) => (
-                    <div className="hv-finance-chart__month" key={`${row.month}-${row.currency}`} role="listitem">
-                      <div className="hv-finance-chart__bars">
-                        <span className="is-income" style={{ height: `${row.income_percent}%` }} title={`Income ${formatMoney(row.income, row.currency)}`} />
-                        <span className="is-expense" style={{ height: `${row.expense_percent}%` }} title={`Expenses ${formatMoney(row.expenses, row.currency)}`} />
-                      </div>
-                      <time dateTime={row.month}>{row.month.slice(5)}/{row.month.slice(2, 4)}</time>
+            )}
+          >
+            {monthlySeries.length ? (
+              <div className="hv-finance-chart" role="list" aria-label={`Monthly income and expenses in ${chartCurrency}`}>
+                {monthlySeries.map((row) => (
+                  <div className="hv-finance-chart__month" key={`${row.month}-${row.currency}`} role="listitem">
+                    <div className="hv-finance-chart__bars">
+                      <span className="is-income" style={{ height: `${row.income_percent}%` }} title={`Income ${formatMoney(row.income, row.currency)}`} />
+                      <span className="is-expense" style={{ height: `${row.expense_percent}%` }} title={`Expenses ${formatMoney(row.expenses, row.currency)}`} />
                     </div>
-                  ))}
-                  <div className="hv-finance-chart__legend"><span><i className="is-income" /> Income</span><span><i className="is-expense" /> Expenses</span></div>
-                </div>
-              ) : (
-                <p className="hv-finance-empty">No income or expenses in this month and currency yet.</p>
-              )}
-            </CardBody>
-          </Card>
+                    <time dateTime={row.month}>{row.month.slice(5)}/{row.month.slice(2, 4)}</time>
+                  </div>
+                ))}
+                <div className="hv-finance-chart__legend"><span><i className="is-income" /> Income</span><span><i className="is-expense" /> Expenses</span></div>
+              </div>
+            ) : (
+              <p className="hv-finance-empty">No income or expenses in this month and currency yet.</p>
+            )}
+          </Section>
 
-          <Card>
-            <CardHeader><h2>Spending by category</h2></CardHeader>
-            <CardBody>
-              {categorySeries.length ? (
-                <div className="hv-finance-category-chart">
-                  {categorySeries.map((item) => (
-                    <div className="hv-finance-category-chart__item" key={item.category}>
-                      <div><span>{item.category}</span><strong>{formatMoney(item.amount, item.currency)}</strong></div>
-                      <div className="hv-finance-category-chart__track" role="progressbar" aria-label={`${item.category} spending share`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(item.share_percent)}>
-                        <span style={{ width: `${item.share_percent}%` }} />
-                      </div>
-                      <small>{Number(item.share_percent).toFixed(1)}% of spending</small>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="hv-finance-empty">Expense categories will appear when you record spending in {chartCurrency}.</p>
-              )}
-            </CardBody>
-          </Card>
+          <Section title="Spending by category" subtitle={chartCurrency} ruled>
+            {categorySeries.length ? (
+              <div className="hv-finance-category-chart">
+                {categorySeries.map((item) => (
+                  <div className="hv-finance-category-chart__item" key={item.category}>
+                    <div><span>{item.category}</span><strong>{formatMoney(item.amount, item.currency)}</strong></div>
+                    <ProgressBar value={Number(item.share_percent)} max={100} size="sm" label={`${item.category} spending share`} />
+                    <small>{Number(item.share_percent).toFixed(1)}% of spending</small>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="hv-finance-empty">Expense categories will appear when you record spending in {chartCurrency}.</p>
+            )}
+          </Section>
 
-          <Card>
-            <CardHeader>
-              <div><h2>Transactions</h2><p className="hv-muted">Income and expenses are shown separately by currency.</p></div>
-              <Button variant="primary" size="sm" icon={Plus} onClick={() => { setEditingTransaction(null); setTransactionModal(true); }}>Add</Button>
-            </CardHeader>
-            <CardBody>
+          <Section
+            title="Transactions"
+            subtitle="Income and expenses stay separated by currency."
+            ruled
+            actions={<Button variant="primary" size="sm" icon={Plus} onClick={() => { setEditingTransaction(null); setTransactionModal(true); }}>Add</Button>}
+          >
               <div className="hv-finance-filters">
                 <Field label="Search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Description, notes or category" />
                 <Field label="From" type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
@@ -519,35 +525,33 @@ export default function Finance() {
               ) : (
                 <EmptyState icon={search || typeFilter || categoryFilter || currencyFilter ? Search : Wallet} title="No transactions found" text={search || typeFilter || categoryFilter || currencyFilter ? 'Try adjusting your filters.' : 'Add your first income or expense to get started.'} />
               )}
-            </CardBody>
-          </Card>
-        </section>
+          </Section>
+        </div>
 
         <aside className="hv-finance-secondary">
           <SavingsGoals />
-          <Card>
-            <CardHeader>
-              <div><h2>Budgets</h2><p className="hv-muted">{month}</p></div>
-              <Button variant="ghost" size="sm" icon={Plus} onClick={() => { setEditingBudget(null); setBudgetModal(true); }}>Add</Button>
-            </CardHeader>
-            <CardBody>
-              {summary?.budgets?.length ? (
-                <div className="hv-finance-budgets">
-                  {summary.budgets.map((budget) => (
-                    <BudgetCard
-                      key={budget.id}
-                      budget={budget}
-                      warningPercent={summary.warning_percent}
-                      onEdit={(item) => { setEditingBudget(item); setBudgetModal(true); }}
-                      onDelete={(item) => setDeleting({ kind: 'budget', record: item })}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <EmptyState icon={Wallet} title="No budgets for this month" text="Set an overall limit or plan spending by category." action={<Button variant="primary" size="sm" onClick={() => { setEditingBudget(null); setBudgetModal(true); }}>Create a budget</Button>} />
-              )}
-            </CardBody>
-          </Card>
+          <Section
+            title="Budgets"
+            subtitle={month}
+            ruled
+            actions={<Button variant="ghost" size="sm" icon={Plus} onClick={() => { setEditingBudget(null); setBudgetModal(true); }}>Add</Button>}
+          >
+            {summary?.budgets?.length ? (
+              <div className="hv-finance-budgets">
+                {summary.budgets.map((budget) => (
+                  <BudgetCard
+                    key={budget.id}
+                    budget={budget}
+                    warningPercent={summary.warning_percent}
+                    onEdit={(item) => { setEditingBudget(item); setBudgetModal(true); }}
+                    onDelete={(item) => setDeleting({ kind: 'budget', record: item })}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState icon={Wallet} title="No budgets for this month" text="Set an overall limit or plan spending by category." action={<Button variant="primary" size="sm" onClick={() => { setEditingBudget(null); setBudgetModal(true); }}>Create a budget</Button>} />
+            )}
+          </Section>
           <CategoryManager categories={categories} onChanged={refresh} />
         </aside>
       </div>
@@ -583,6 +587,6 @@ export default function Finance() {
         onConfirm={deleteRecord}
         onCancel={() => setDeleting(null)}
       />
-    </>
+    </div>
   );
 }

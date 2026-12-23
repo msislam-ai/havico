@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, Flame, Plus } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, subscribeDataChange } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import Section from '../ui/Section';
+import { ListRow, ListRows } from '../ui/ListRow';
+import { ProgressBar } from '../ui/Progress';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
@@ -29,6 +31,7 @@ export default function HabitsWidget() {
 
   useEffect(() => {
     load();
+    return subscribeDataChange(['/habits'], load);
   }, [load]);
 
   const toggle = async (habit) => {
@@ -60,64 +63,97 @@ export default function HabitsWidget() {
 
   return (
     <>
-      <Card className="hv-widget hv-habit-widget">
-        <CardHeader>
-          <h3 className="hv-widget__title"><Flame size={17} aria-hidden /> Today's habits</h3>
-          <Button size="sm" icon={Plus} onClick={() => setFormOpen(true)}>Add</Button>
-        </CardHeader>
-        <CardBody>
-          {error ? (
-            <EmptyState icon={AlertTriangle} title="Couldn't load habits" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} />
-          ) : !today ? (
-            <div aria-busy="true"><Skeleton height={18} /><Skeleton height={12} style={{ marginTop: 12 }} /></div>
-          ) : (
-            <>
-              <div className="hv-habit-widget__progress">
-                <strong>{today.completed}<span> / {today.total}</span></strong>
-                <span>completed today</span>
-                <div className="hv-task-progress" role="progressbar" aria-label="Today's habit completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={today.completion_percentage}>
-                  <span style={{ width: `${today.completion_percentage}%` }} />
-                </div>
-              </div>
-              {today.habits.length ? (
-                <ul className="hv-habit-widget__list">
-                  {today.habits.slice(0, 5).map((habit) => {
-                    const Icon = HABIT_ICONS[habit.icon] || HABIT_ICONS.target;
-                    return (
-                      <li key={habit.id}>
-                        <span className="hv-habit-widget__name">
-                          <Icon size={16} style={{ color: habit.color || undefined }} aria-hidden />
-                          <span className={habit.completed ? 'is-completed' : ''}>{habit.name}</span>
-                          {habit.stats.current_streak > 0 && (
-                            <small title={`${habit.stats.current_streak} ${habit.frequency === 'weekly' ? 'week' : 'day'} streak`}>
-                              <Flame size={12} aria-hidden />{habit.stats.current_streak}{habit.frequency === 'weekly' ? 'w' : 'd'}
-                            </small>
-                          )}
-                        </span>
-                        <Button
-                          size="sm"
-                          variant={habit.completed ? 'primary' : 'secondary'}
-                          icon={Check}
-                          iconOnly
+      <Section
+        ruled
+        title="Today's habits"
+        subtitle={today ? `${today.completed} of ${today.total} completed` : undefined}
+        actions={
+          <Button size="sm" variant="ghost" icon={Plus} onClick={() => setFormOpen(true)}>
+            Add
+          </Button>
+        }
+      >
+        {error ? (
+          <EmptyState
+            compact
+            icon={AlertTriangle}
+            title="Couldn't load habits"
+            text={error.message}
+            action={<Button variant="primary" size="sm" onClick={load}>Try again</Button>}
+          />
+        ) : !today ? (
+          <div className="hv-w-skeleton" aria-busy="true">
+            <Skeleton height={8} />
+            <Skeleton height={28} />
+            <Skeleton height={28} />
+          </div>
+        ) : (
+          <>
+            {today.total > 0 && (
+              <ProgressBar value={today.completion_percentage} tone="success" label="Today's habit completion" />
+            )}
+            {today.habits.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {today.habits.slice(0, 6).map((habit) => {
+                  const Icon = HABIT_ICONS[habit.icon] || HABIT_ICONS.target;
+                  return (
+                    <ListRow
+                      key={habit.id}
+                      as="li"
+                      compact
+                      done={habit.completed}
+                      control={
+                        <button
+                          type="button"
+                          className={`hv-habit-dot-btn ${habit.completed ? 'is-done' : ''}`}
                           disabled={busyId === habit.id}
                           onClick={() => toggle(habit)}
+                          aria-pressed={habit.completed}
                           aria-label={`${habit.completed ? 'Undo' : 'Complete'} ${habit.name}`}
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="hv-muted hv-habit-widget__empty">No habits scheduled for today. Add your first habit.</p>
-              )}
-              <div className="hv-habit-widget__footer">
-                <span className="hv-muted">{today.completion_percentage}% consistency today</span>
-                <Link to="/habits">View all habits <ArrowRight size={14} aria-hidden /></Link>
-              </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
+                        >
+                          {habit.completed && <Check size={13} aria-hidden />}
+                        </button>
+                      }
+                      title={
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <Icon size={14} style={{ color: habit.color || 'var(--text-muted)', flex: 'none' }} aria-hidden />
+                          <span>{habit.name}</span>
+                        </span>
+                      }
+                      meta={
+                        habit.stats.current_streak > 0 ? (
+                          <span
+                            className="hv-habit-streak"
+                            title={`${habit.stats.current_streak} ${habit.frequency === 'weekly' ? 'week' : 'day'} streak`}
+                          >
+                            <Flame size={12} aria-hidden />
+                            {habit.stats.current_streak}
+                            {habit.frequency === 'weekly' ? 'w' : 'd'}
+                          </span>
+                        ) : null
+                      }
+                    />
+                  );
+                })}
+              </ListRows>
+            ) : (
+              <EmptyState
+                compact
+                icon={Flame}
+                title="No habits scheduled today"
+                text="Start with one small daily routine you want to keep."
+                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>Add habit</Button>}
+              />
+            )}
+            <div className="hv-w-footer">
+              <span className="hv-w-meta">{today.completion_percentage}% today</span>
+              <Link to="/habits" className="hv-w-link">
+                All habits <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+          </>
+        )}
+      </Section>
       <HabitFormModal open={formOpen} onClose={() => setFormOpen(false)} onSave={createHabit} saving={saving} />
     </>
   );

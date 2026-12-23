@@ -11,6 +11,7 @@ import { applyTheme } from '../utils/theme';
 import { ONBOARDING_CATEGORIES } from '../config/navigation';
 
 const INTERESTS = ['Fitness', 'Reading', 'Coding', 'Learning', 'Writing', 'Design', 'Music', 'Business', 'Travel', 'Gaming', 'Health', 'Finance'];
+const STEP_LABELS = ['Basics', 'Focus area', 'Routine'];
 
 export const timeZones = () => {
   try {
@@ -85,24 +86,40 @@ export default function Onboarding() {
   return (
     <div className="hv-onboard">
       <Card className="hv-onboard__card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontWeight: 700, fontSize: 17 }}>
-          <Logo /> Havico
-        </div>
-        <div className="hv-steps" aria-label={`Step ${step + 1} of 3`}>
-          {[0, 1, 2].map((i) => (
-            <i key={i} className={i <= step ? 'on' : ''} />
-          ))}
+        <div className="hv-onboard__top">
+          <div className="hv-onboard__brand">
+            <Logo size={28} />
+            <span>Havico</span>
+          </div>
+          <span className="hv-eyebrow hv-num">Step {step + 1} of {STEP_LABELS.length}</span>
         </div>
 
+        <ol className="hv-steps" aria-label={`Setup progress: step ${step + 1} of ${STEP_LABELS.length}`}>
+          {STEP_LABELS.map((label, i) => (
+            <li key={label} className={`hv-step ${i <= step ? 'is-active' : ''}`} aria-current={i === step ? 'step' : undefined}>
+              <i aria-hidden />
+              <span>{label}</span>
+            </li>
+          ))}
+        </ol>
+
         {step === 0 && (
-          <>
-            <div>
-              <h1>Let's set you up</h1>
-              <p className="hv-muted" style={{ marginTop: 6 }}>The basics, so Havico feels like yours.</p>
+          <div className="hv-onboard__section">
+            <div className="hv-onboard__head">
+              <h1 className="hv-display">Let&apos;s set you up</h1>
+              <p className="hv-muted">The basics, so Havico feels like yours.</p>
             </div>
             <div className="hv-form-grid">
               <Field className="full" label="Full name" value={form.full_name} onChange={(e) => set({ full_name: e.target.value })} error={errors.full_name} />
-              <Field className="full" label="Profile image URL (optional)" placeholder="https://…" value={form.photo_url} onChange={(e) => set({ photo_url: e.target.value })} error={errors.photo_url} hint="Havico doesn't store uploads yet, so paste a link to an image." />
+              <Field
+                className="full"
+                label="Profile image URL (optional)"
+                placeholder="https://…"
+                value={form.photo_url}
+                onChange={(e) => set({ photo_url: e.target.value })}
+                error={errors.photo_url}
+                hint="Paste a direct link to an image, or leave blank to use your initials."
+              />
               <Field label="Time zone" as="select" value={form.timezone} onChange={(e) => set({ timezone: e.target.value })}>
                 {timeZones().map((tz) => (
                   <option key={tz} value={tz}>{tz}</option>
@@ -114,7 +131,7 @@ export default function Onboarding() {
                 value={form.theme}
                 onChange={(e) => {
                   set({ theme: e.target.value });
-                  applyTheme(e.target.value); // live preview
+                  applyTheme(e.target.value);
                 }}
               >
                 <option value="system">Match my device</option>
@@ -122,62 +139,95 @@ export default function Onboarding() {
                 <option value="dark">Dark</option>
               </Field>
             </div>
-          </>
+          </div>
         )}
 
         {step === 1 && (
-          <>
-            <div>
-              <h1>What will you use Havico for most?</h1>
-              <p className="hv-muted" style={{ marginTop: 6 }}>This only tunes your default dashboard. Every feature stays available.</p>
+          <div className="hv-onboard__section">
+            <div className="hv-onboard__head">
+              <h1 className="hv-display">What will you use Havico for most?</h1>
+              <p className="hv-muted">This tunes your default dashboard. Every feature stays available.</p>
             </div>
             <div className="hv-choice-grid" role="group" aria-label="Primary purpose">
               {ONBOARDING_CATEGORIES.map((c) => (
-                <button key={c.value} type="button" className="hv-choice" aria-pressed={form.primary_category === c.value} onClick={() => set({ primary_category: c.value })}>
+                <button
+                  key={c.value}
+                  type="button"
+                  className="hv-choice"
+                  aria-pressed={form.primary_category === c.value}
+                  onClick={() => set({ primary_category: c.value })}
+                >
                   <strong>{c.label}</strong>
                   <small>{c.hint}</small>
                 </button>
               ))}
             </div>
-          </>
+          </div>
         )}
 
         {step === 2 && (
-          <>
-            <div>
-              <h1>Your interests and routine</h1>
-              <p className="hv-muted" style={{ marginTop: 6 }}>You can change all of this later in Settings.</p>
+          <div className="hv-onboard__section">
+            <div className="hv-onboard__head">
+              <h1 className="hv-display">Your interests and routine</h1>
+              <p className="hv-muted">You can change any of these later in Settings.</p>
             </div>
-            <div>
-              <div className="hv-field__label" style={{ marginBottom: 8 }}>Interests</div>
+            <div className="hv-onboard__interests">
+              <div className="hv-field__label">Interests</div>
               <div className="hv-chips" role="group" aria-label="Interests">
                 {INTERESTS.map((i) => (
-                  <button key={i} type="button" className="hv-chip" aria-pressed={form.interests.includes(i)} onClick={() => toggleInterest(i)}>
+                  <button
+                    key={i}
+                    type="button"
+                    className="hv-chip"
+                    aria-pressed={form.interests.includes(i)}
+                    onClick={() => toggleInterest(i)}
+                  >
                     {i}
                   </button>
                 ))}
               </div>
             </div>
             <div className="hv-form-grid">
-              <Field label="Daily focus target (minutes)" type="number" min="5" max="1440" value={form.daily_focus_target_min} onChange={(e) => set({ daily_focus_target_min: e.target.value })} error={errors.daily_focus_target_min} />
+              <Field
+                label="Daily focus target (minutes)"
+                type="number"
+                min="5"
+                max="1440"
+                value={form.daily_focus_target_min}
+                onChange={(e) => set({ daily_focus_target_min: e.target.value })}
+                error={errors.daily_focus_target_min}
+                help="Used to track progress on your daily focus goal."
+              />
               <Field label="Week starts on" as="select" value={form.week_starts_on} onChange={(e) => set({ week_starts_on: Number(e.target.value) })}>
                 <option value={6}>Saturday</option>
                 <option value={0}>Sunday</option>
                 <option value={1}>Monday</option>
               </Field>
             </div>
-          </>
+          </div>
         )}
 
         <div className="hv-actions">
-          <Button onClick={() => setStep((s) => s - 1)} disabled={step === 0 || saving}>Back</Button>
-          {step === 1 && <Button variant="ghost" disabled={saving} onClick={() => { set({ primary_category: 'personal' }); setStep(2); }}>Skip category</Button>}
-          {step === 2 && <Button variant="ghost" loading={saving} onClick={() => finish(true)}>Skip optional questions</Button>}
-          {step < 2 ? (
-            <Button variant="primary" onClick={next}>Continue</Button>
-          ) : (
-            <Button variant="primary" loading={saving} onClick={finish}>Finish setup</Button>
-          )}
+          <Button onClick={() => setStep((s) => s - 1)} disabled={step === 0 || saving}>
+            Back
+          </Button>
+          <div className="hv-actions__right">
+            {step === 1 && (
+              <Button variant="ghost" disabled={saving} onClick={() => { set({ primary_category: 'personal' }); setStep(2); }}>
+                Skip
+              </Button>
+            )}
+            {step === 2 && (
+              <Button variant="ghost" loading={saving} onClick={() => finish(true)}>
+                Skip optional
+              </Button>
+            )}
+            {step < 2 ? (
+              <Button variant="primary" onClick={next}>Continue</Button>
+            ) : (
+              <Button variant="primary" loading={saving} onClick={() => finish(false)}>Finish setup</Button>
+            )}
+          </div>
         </div>
       </Card>
     </div>

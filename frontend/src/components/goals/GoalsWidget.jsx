@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, CalendarDays, Flag, Plus, Target } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CalendarDays, Flag, Plus, Target } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { api } from '../../services/api';
 import { formatTaskDate } from '../../utils/taskDates';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import Section from '../ui/Section';
+import { ListRow, ListRows } from '../ui/ListRow';
+import { ProgressBar, ProgressRing } from '../ui/Progress';
 import Button from '../ui/Button';
 import Badge from '../ui/Badge';
 import EmptyState from '../ui/EmptyState';
@@ -27,7 +29,9 @@ export default function GoalsWidget() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const saveGoal = async (goal) => {
     setSaving(true);
@@ -45,75 +49,144 @@ export default function GoalsWidget() {
 
   return (
     <>
-      <Card className="hv-widget hv-goals-widget">
-        <CardHeader>
-          <h3 className="hv-widget__title">Goals</h3>
-          <Button variant="ghost" size="sm" icon={Plus} onClick={() => setFormOpen(true)}>Quick add</Button>
-        </CardHeader>
-        <CardBody>
-          {error ? (
-            <EmptyState icon={Target} title="Couldn't load goals" text={error.message} action={<Button size="sm" onClick={load}>Try again</Button>} />
-          ) : !data ? (
-            <div aria-busy="true"><Skeleton height={150} /></div>
-          ) : (
-            <>
-              <div className="hv-goals-widget__summary">
-                <span><strong>{data.active_count}</strong> active goals</span>
-                <span>{data.overall_progress}% average progress</span>
-                <div className="hv-task-progress" role="progressbar" aria-label="Average active goal progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={data.overall_progress}>
-                  <span style={{ width: `${data.overall_progress}%` }} />
+      <Section
+        ruled
+        title="Goals"
+        subtitle={data ? `${data.active_count} active · ${data.overall_progress}% average progress` : undefined}
+        actions={
+          <Button variant="ghost" size="sm" icon={Plus} onClick={() => setFormOpen(true)}>
+            Add
+          </Button>
+        }
+      >
+        {error ? (
+          <EmptyState
+            compact
+            icon={Target}
+            title="Couldn't load goals"
+            text={error.message}
+            action={<Button size="sm" onClick={load}>Try again</Button>}
+          />
+        ) : !data ? (
+          <div className="hv-w-skeleton" aria-busy="true">
+            <Skeleton height={8} />
+            <Skeleton height={34} />
+          </div>
+        ) : (
+          <>
+            {data.active_count > 0 && (
+              <ProgressBar value={data.overall_progress} label="Average active goal progress" />
+            )}
+
+            {data.active_goals.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {data.active_goals.slice(0, 3).map((goal) => (
+                  <ListRow
+                    key={goal.id}
+                    as="li"
+                    compact
+                    control={
+                      <ProgressRing
+                        value={goal.progress_percent}
+                        size={36}
+                        stroke={3.5}
+                        label={`${goal.title} progress`}
+                      />
+                    }
+                    title={
+                      <Link to={`/goals/${goal.id}`} className="hv-w-row-link">
+                        {goal.title}
+                      </Link>
+                    }
+                    meta={goal.deadline ? <time dateTime={goal.deadline}>{formatTaskDate(goal.deadline)}</time> : undefined}
+                  />
+                ))}
+              </ListRows>
+            ) : (
+              <EmptyState
+                compact
+                icon={Target}
+                title="No active goals"
+                text="Set a milestone-based goal to track long-term progress."
+                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>Add goal</Button>}
+              />
+            )}
+
+            {data.overdue_goals.length > 0 && (
+              <>
+                <div className="hv-w-subhead hv-w-overdue">
+                  <AlertTriangle size={13} aria-hidden /> Overdue goals
                 </div>
-              </div>
-
-              {data.active_goals.length ? (
-                <ul className="hv-goals-widget__list">
-                  {data.active_goals.slice(0, 3).map((goal) => (
-                    <li key={goal.id}>
-                      <Link to={`/goals/${goal.id}`}><span>{goal.title}</span><strong>{goal.progress_percent}%</strong></Link>
-                      <div className="hv-task-progress" role="progressbar" aria-label={`${goal.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={goal.progress_percent}>
-                        <span style={{ width: `${goal.progress_percent}%` }} />
-                      </div>
-                    </li>
+                <ListRows>
+                  {data.overdue_goals.slice(0, 2).map((goal) => (
+                    <ListRow
+                      key={goal.id}
+                      compact
+                      title={
+                        <Link to={`/goals/${goal.id}`} className="hv-w-row-link">
+                          {goal.title}
+                        </Link>
+                      }
+                      meta={<time className="hv-w-overdue">{formatTaskDate(goal.deadline)}</time>}
+                    />
                   ))}
-                </ul>
-              ) : (
-                <p className="hv-goals-widget__empty">No active goals yet. Add one to start tracking.</p>
-              )}
+                </ListRows>
+              </>
+            )}
 
-              {data.overdue_goals.length > 0 && (
-                <section className="hv-goals-widget__section is-overdue">
-                  <strong><AlertTriangle size={14} aria-hidden /> Overdue goals</strong>
-                  {data.overdue_goals.slice(0, 3).map((goal) => (
-                    <Link key={goal.id} to={`/goals/${goal.id}`}><span>{goal.title}</span><time>{formatTaskDate(goal.deadline)}</time></Link>
-                  ))}
-                </section>
-              )}
-
-              {data.upcoming_milestones.length > 0 && (
-                <section className="hv-goals-widget__section">
-                  <strong><CalendarDays size={14} aria-hidden /> Upcoming milestones</strong>
+            {data.upcoming_milestones.length > 0 && (
+              <>
+                <div className="hv-w-subhead">
+                  <CalendarDays size={13} aria-hidden /> Upcoming milestones
+                </div>
+                <ListRows>
                   {data.upcoming_milestones.slice(0, 3).map((milestone) => (
-                    <Link key={milestone.id} to={`/goals/${milestone.goal_id}`}>
-                      <span>{milestone.goal_title}: {milestone.title}</span><time>{formatTaskDate(milestone.due_date)}</time>
-                    </Link>
+                    <ListRow
+                      key={milestone.id}
+                      compact
+                      title={
+                        <Link to={`/goals/${milestone.goal_id}`} className="hv-w-row-link">
+                          {milestone.goal_title}: {milestone.title}
+                        </Link>
+                      }
+                      meta={<time>{formatTaskDate(milestone.due_date)}</time>}
+                    />
                   ))}
-                </section>
-              )}
+                </ListRows>
+              </>
+            )}
 
-              {data.recently_completed.length > 0 && (
-                <section className="hv-goals-widget__section">
-                  <strong><Flag size={14} aria-hidden /> Recently completed</strong>
+            {data.recently_completed.length > 0 && (
+              <>
+                <div className="hv-w-subhead">
+                  <Flag size={13} aria-hidden /> Recently completed
+                </div>
+                <ListRows>
                   {data.recently_completed.slice(0, 2).map((goal) => (
-                    <Link key={goal.id} to={`/goals/${goal.id}`}><span>{goal.title}</span><Badge tone="success">Complete</Badge></Link>
+                    <ListRow
+                      key={goal.id}
+                      compact
+                      title={
+                        <Link to={`/goals/${goal.id}`} className="hv-w-row-link">
+                          {goal.title}
+                        </Link>
+                      }
+                      meta={<Badge tone="success">Complete</Badge>}
+                    />
                   ))}
-                </section>
-              )}
+                </ListRows>
+              </>
+            )}
 
-              <div className="hv-goals-widget__footer"><Link to="/goals">View all goals <span aria-hidden>→</span></Link></div>
-            </>
-          )}
-        </CardBody>
-      </Card>
+            <div className="hv-w-footer">
+              <span />
+              <Link to="/goals" className="hv-w-link">
+                View all goals <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+          </>
+        )}
+      </Section>
       <GoalFormModal open={formOpen} onClose={() => setFormOpen(false)} onSave={saveGoal} saving={saving} />
     </>
   );

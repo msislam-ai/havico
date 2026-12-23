@@ -5,11 +5,12 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { applyTheme } from '../utils/theme';
+import { resetAllHints } from '../utils/hints';
 import { CURRENCIES, WIDGETS } from '../config/navigation';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
 import Button from '../components/ui/Button';
-import Field from '../components/ui/Field';
 import EmptyState from '../components/ui/EmptyState';
+import Field from '../components/ui/Field';
+import Section from '../components/ui/Section';
 import Skeleton from '../components/ui/Skeleton';
 import { timeZones } from './Onboarding';
 import NotificationPreferences from '../components/notifications/NotificationPreferences';
@@ -73,8 +74,16 @@ function WidgetSettings() {
     persist(next);
   };
 
-  if (error)
-    return <EmptyState icon={AlertTriangle} title="Couldn't load widgets" text={error.message} action={<Button variant="primary" onClick={load}>Try again</Button>} />;
+  if (error) {
+    return (
+      <EmptyState
+        icon={AlertTriangle}
+        title="Couldn't load widgets"
+        text={error.message}
+        action={<Button variant="primary" onClick={load}>Try again</Button>}
+      />
+    );
+  }
   if (!widgets) return <Skeleton height={120} />;
 
   return (
@@ -162,105 +171,148 @@ export default function Settings() {
     <>
       <div className="hv-page-head">
         <div>
-          <h1>Settings</h1>
+          <h1 className="hv-display">Settings</h1>
           <p>Appearance, regional options, notification preferences, focus defaults and your dashboard.</p>
         </div>
       </div>
+
       <div className="hv-settings">
-        <form onSubmit={save} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-          <Card>
-            <CardHeader><h2>Appearance & region</h2></CardHeader>
-            <CardBody>
-              <div className="hv-form-grid">
+        <form onSubmit={save} noValidate className="hv-settings__form">
+          <Section title="Appearance & region" ruled>
+            <div className="hv-form-grid">
+              <Field
+                label="Theme"
+                as="select"
+                value={form.theme}
+                onChange={(e) => {
+                  set({ theme: e.target.value });
+                  applyTheme(e.target.value);
+                }}
+              >
+                <option value="system">Match my device</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </Field>
+              <Field label="Currency" as="select" value={form.currency} onChange={(e) => set({ currency: e.target.value })}>
+                {CURRENCIES.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </Field>
+              <Field label="Time zone" as="select" value={form.timezone} onChange={(e) => set({ timezone: e.target.value })}>
+                {[...new Set([form.timezone, ...timeZones()])].map((tz) => (
+                  <option key={tz} value={tz}>{tz}</option>
+                ))}
+              </Field>
+              <Field label="Week starts on" as="select" value={form.week_starts_on} onChange={(e) => set({ week_starts_on: e.target.value })}>
+                <option value={6}>Saturday</option>
+                <option value={0}>Sunday</option>
+                <option value={1}>Monday</option>
+              </Field>
+              <Field label="Date format" as="select" value={form.date_format} onChange={(e) => set({ date_format: e.target.value })}>
+                <option value="locale">Use browser locale</option>
+                <option value="dmy">DD/MM/YYYY</option>
+                <option value="mdy">MM/DD/YYYY</option>
+                <option value="ymd">YYYY-MM-DD</option>
+              </Field>
+              <Field label="Time format" as="select" value={form.time_format} onChange={(e) => set({ time_format: e.target.value })}>
+                <option value="12h">12-hour</option>
+                <option value="24h">24-hour</option>
+              </Field>
+            </div>
+          </Section>
+
+          <Section title="Focus defaults" ruled>
+            <div className="hv-form-grid">
+              {NUMBER_FIELDS.map((f) => (
                 <Field
-                  label="Theme"
-                  as="select"
-                  value={form.theme}
-                  onChange={(e) => {
-                    set({ theme: e.target.value });
-                    applyTheme(e.target.value);
-                  }}
-                >
-                  <option value="system">Match my device</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </Field>
-                <Field label="Currency" as="select" value={form.currency} onChange={(e) => set({ currency: e.target.value })}>
-                  {CURRENCIES.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </Field>
-                <Field label="Time zone" as="select" value={form.timezone} onChange={(e) => set({ timezone: e.target.value })}>
-                  {[...new Set([form.timezone, ...timeZones()])].map((tz) => (
-                    <option key={tz} value={tz}>{tz}</option>
-                  ))}
-                </Field>
-                <Field label="Week starts on" as="select" value={form.week_starts_on} onChange={(e) => set({ week_starts_on: e.target.value })}>
-                  <option value={6}>Saturday</option>
-                  <option value={0}>Sunday</option>
-                  <option value={1}>Monday</option>
-                </Field>
-                <Field label="Date format" as="select" value={form.date_format} onChange={(e) => set({ date_format: e.target.value })}>
-                  <option value="locale">Use browser locale</option>
-                  <option value="dmy">DD/MM/YYYY</option>
-                  <option value="mdy">MM/DD/YYYY</option>
-                  <option value="ymd">YYYY-MM-DD</option>
-                </Field>
-                <Field label="Time format" as="select" value={form.time_format} onChange={(e) => set({ time_format: e.target.value })}>
-                  <option value="12h">12-hour</option>
-                  <option value="24h">24-hour</option>
-                </Field>
+                  key={f.key}
+                  label={f.label}
+                  type="number"
+                  min={f.min}
+                  max={f.max}
+                  value={form[f.key]}
+                  onChange={(e) => set({ [f.key]: e.target.value })}
+                  error={errors[f.key]}
+                />
+              ))}
+            </div>
+            <div className="hv-row hv-settings__switch-row">
+              <div className="hv-row__main">
+                <strong>Completion sound</strong>
+                <span className="hv-muted">Play a sound when a focus session ends.</span>
               </div>
-            </CardBody>
-          </Card>
+              <label className="hv-switch">
+                <input
+                  type="checkbox"
+                  checked={form.sound_enabled}
+                  onChange={(e) => set({ sound_enabled: e.target.checked })}
+                  aria-label="Completion sound"
+                />
+                <span />
+              </label>
+            </div>
+          </Section>
 
-          <Card>
-            <CardHeader><h2>Focus defaults</h2></CardHeader>
-            <CardBody>
-              <div className="hv-form-grid">
-                {NUMBER_FIELDS.map((f) => (
-                  <Field key={f.key} label={f.label} type="number" min={f.min} max={f.max} value={form[f.key]} onChange={(e) => set({ [f.key]: e.target.value })} error={errors[f.key]} />
-                ))}
-              </div>
-              <div className="hv-row" style={{ marginTop: 16 }}>
-                <div className="hv-row__main">
-                  <strong>Completion sound</strong>
-                  <span className="hv-muted">Play a sound when a focus session ends.</span>
-                </div>
-                <label className="hv-switch">
-                  <input type="checkbox" checked={form.sound_enabled} onChange={(e) => set({ sound_enabled: e.target.checked })} aria-label="Completion sound" />
-                  <span />
-                </label>
-              </div>
-            </CardBody>
-          </Card>
+          <Section
+            title="Study targets"
+            subtitle="Set the daily and weekly study goals used by your Study dashboard."
+            ruled
+          >
+            <div className="hv-form-grid">
+              {STUDY_NUMBER_FIELDS.map((f) => (
+                <Field
+                  key={f.key}
+                  label={f.label}
+                  type="number"
+                  min={f.min}
+                  max={f.max}
+                  value={form[f.key]}
+                  onChange={(e) => set({ [f.key]: e.target.value })}
+                  error={errors[f.key]}
+                />
+              ))}
+            </div>
+          </Section>
 
-          <Card>
-            <CardHeader><h2>Study targets</h2></CardHeader>
-            <CardBody>
-              <p className="hv-muted">Set the daily and weekly study goals used by your Study dashboard.</p>
-              <div className="hv-form-grid">
-                {STUDY_NUMBER_FIELDS.map((f) => (
-                  <Field key={f.key} label={f.label} type="number" min={f.min} max={f.max} value={form[f.key]} onChange={(e) => set({ [f.key]: e.target.value })} error={errors[f.key]} />
-                ))}
-              </div>
-            </CardBody>
-          </Card>
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <div className="hv-settings__actions hv-settings__actions--end">
             <Button type="submit" variant="primary" loading={saving}>Save settings</Button>
           </div>
         </form>
 
         <NotificationPreferences />
 
-        <Card id="dashboard">
-          <CardHeader><h2>Dashboard widgets</h2></CardHeader>
-          <CardBody>
-            <p className="hv-muted">Show, hide and reorder your dashboard widgets. Changes save instantly.</p>
-            <WidgetSettings />
-          </CardBody>
-        </Card>
+        <Section
+          id="dashboard"
+          title="Dashboard widgets"
+          subtitle="Show, hide and reorder your dashboard widgets. Changes save instantly."
+          ruled
+        >
+          <WidgetSettings />
+        </Section>
+
+        <Section
+          id="guidance"
+          title="Tips & guidance"
+          subtitle="Show dismissed first-use tips again across your workspace."
+          ruled
+        >
+          <div className="hv-row">
+            <div className="hv-row__main">
+              <strong>First-use tips</strong>
+              <span className="hv-muted">Restore any helpful banners you previously dismissed.</span>
+            </div>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                resetAllHints();
+                toast.success('First-use tips restored. They will appear as you visit each page.');
+              }}
+            >
+              Restore tips
+            </Button>
+          </div>
+        </Section>
       </div>
     </>
   );

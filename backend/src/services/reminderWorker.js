@@ -1,4 +1,4 @@
-import { pool, query } from '../config/db.js';
+import { isMockDb, pool, query, toSqlLimit } from '../config/db.js';
 import { firebaseMessaging } from '../config/firebase.js';
 import { examReminderDueAt } from './examPlanner.js';
 import {
@@ -234,51 +234,38 @@ async function materializeReminderJobs(now = Date.now()) {
   if (jobs.length) await insertJobs(jobs);
 }
 
-
 export async function claimJobs(executor = pool) {
   const conn = await executor.getConnection();
-
   try {
     await conn.beginTransaction();
-
+    const batchLimit = toSqlLimit(BATCH_SIZE, 25);
     const [jobs] = await conn.execute(
       `SELECT * FROM reminder_jobs
        WHERE (status = 'pending' AND due_at <= UTC_TIMESTAMP())
           OR (status = 'processing' AND locked_until <= UTC_TIMESTAMP())
        ORDER BY due_at, id
-       LIMIT ${BATCH_SIZE}
+       LIMIT ${batchLimit}
        FOR UPDATE SKIP LOCKED`
     );
-
     if (jobs.length) {
       const ids = jobs.map((job) => job.id);
-
       await conn.execute(
         `UPDATE reminder_jobs
-         SET status = 'processing',
-             attempts = attempts + 1,
+         SET status = 'processing', attempts = attempts + 1,
              locked_until = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)
          WHERE id IN (${ids.map(() => '?').join(',')})`,
         ids
       );
     }
-
     await conn.commit();
-
-    return jobs.map((job) => ({
-      ...job,
-      attempts: Number(job.attempts) + 1,
-    }));
-
+    return jobs.map((job) => ({ ...job, attempts: Number(job.attempts) + 1 }));
   } catch (err) {
     await conn.rollback();
     throw err;
-
   } finally {
     conn.release();
   }
 }
-
 
 async function loadReminderDetails(job) {
   if (job.source_type === 'reminder') {
@@ -292,6 +279,7 @@ async function loadReminderDetails(job) {
     if (!reminder) return null;
     if (reminder.related_type && reminder.related_id) {
       const table = RELATED_TABLES[reminder.related_type];
+      if (!table) return null;
       const [related] = await query(
         `SELECT id FROM ${table} WHERE id = ? AND user_id = ? LIMIT 1`,
         [reminder.related_id, job.user_id]
@@ -583,12 +571,14 @@ async function processJob(job) {
 }
 
 export async function runReminderWorkerOnce() {
+  if (isMockDb) return;
   await materializeReminderJobs();
   const jobs = await claimJobs();
   await Promise.all(jobs.map(processJob));
 }
 
 export function startReminderWorker() {
+  if (isMockDb) return () => {};
   let running = false;
   const run = async () => {
     if (running) return;

@@ -24,11 +24,12 @@ import {
   weekdayOf,
 } from '../utils/calendar';
 import { formatDate, formatTime } from '../utils/dateTime';
-import { Card, CardBody } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Field from '../components/ui/Field';
 import Modal, { ConfirmDialog } from '../components/ui/Modal';
 import Skeleton from '../components/ui/Skeleton';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import HintBanner from '../components/ui/HintBanner';
 import './Calendar.css';
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -492,7 +493,7 @@ export default function Calendar() {
     <div className="hv-calendar-page">
       <div className="hv-page-head">
         <div>
-          <h1>Smart Scheduler</h1>
+          <h1 className="hv-display">Smart Scheduler</h1>
           <p>Plan your events, routines and deadlines in one place.</p>
         </div>
         <div className="hv-calendar-head-actions">
@@ -511,37 +512,40 @@ export default function Calendar() {
         </div>
       </div>
 
-      <Card className="hv-calendar-card">
-        <CardBody>
-          <div className="hv-calendar-toolbar">
-            <div className="hv-calendar-toolbar__nav">
-              <Button size="sm" icon={ChevronLeft} aria-label="Previous period" onClick={() => moveDate(-1)} />
-              <Button size="sm" onClick={() => setDate(today)}>Today</Button>
-              <Button size="sm" icon={ChevronRight} aria-label="Next period" onClick={() => moveDate(1)} />
-              <h2>{viewLabel(date, view, timeZone)}</h2>
-            </div>
-            <div className="hv-calendar-toolbar__controls">
-              <Field
-                label="Jump to date"
-                type="date"
-                value={date}
-                onChange={(event) => isCalendarDate(event.target.value) && setDate(event.target.value)}
-              />
-              <div className="hv-calendar-view-switch" role="group" aria-label="Calendar view">
-                {['day', 'week', 'month', 'agenda'].map((option) => (
-                  <button
-                    key={option}
-                    className={view === option ? 'is-active' : ''}
-                    aria-pressed={view === option}
-                    onClick={() => setView(option)}
-                  >
-                    {option === 'agenda' && <List size={14} aria-hidden />}
-                    {option[0].toUpperCase() + option.slice(1)}
-                  </button>
-                ))}
-              </div>
-            </div>
+      <HintBanner
+        id="calendar-intro"
+        title="Events and routines together"
+        text="Switch between Day, Week, Month, and Agenda views anytime. Recurring events can be edited for a single occurrence or the entire series."
+      />
+
+      <div className="hv-calendar-surface">
+        <div className="hv-calendar-toolbar">
+          <div className="hv-calendar-toolbar__nav">
+            <Button size="sm" icon={ChevronLeft} aria-label="Previous period" onClick={() => moveDate(-1)} />
+            <Button size="sm" onClick={() => setDate(today)}>Today</Button>
+            <Button size="sm" icon={ChevronRight} aria-label="Next period" onClick={() => moveDate(1)} />
+            <h2>{viewLabel(date, view, timeZone)}</h2>
           </div>
+          <div className="hv-calendar-toolbar__controls">
+            <Field
+              label="Jump to date"
+              type="date"
+              value={date}
+              onChange={(event) => isCalendarDate(event.target.value) && setDate(event.target.value)}
+            />
+            <SegmentedTabs
+              label="Calendar view"
+              value={view}
+              onChange={setView}
+              tabs={[
+                { value: 'day', label: 'Day' },
+                { value: 'week', label: 'Week' },
+                { value: 'month', label: 'Month' },
+                { value: 'agenda', label: 'Agenda', icon: List },
+              ]}
+            />
+          </div>
+        </div>
 
           {error ? (
             <div className="hv-calendar-error" role="alert">
@@ -595,8 +599,7 @@ export default function Calendar() {
               })}
             </div>
           )}
-        </CardBody>
-      </Card>
+      </div>
 
       {modal?.kind === 'event' && eventForm && (
         <Modal

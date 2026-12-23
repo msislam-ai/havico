@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Pause, Play, RotateCcw, Square, Check } from 'lucide-react';
+import { AlertTriangle, Check, Pause, Play, RotateCcw, Square } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useFocusTimer } from '../context/FocusTimerContext';
 import { api } from '../services/api';
 import { focusCycleProgress, formatCountdown, nextBreakMode } from '../utils/focusTimer';
 import { formatDateTime } from '../utils/dateTime';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { ListRow, ListRows } from '../components/ui/ListRow';
+import { ProgressBar } from '../components/ui/Progress';
+import SegmentedTabs from '../components/ui/SegmentedTabs';
+import Section from '../components/ui/Section';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import HintBanner from '../components/ui/HintBanner';
+import './Focus.css';
 
 const MODES = [
   ['focus', 'Focus'],
@@ -29,10 +34,6 @@ function durationLabel(seconds) {
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
   return hours ? `${hours}h ${minutes % 60}m` : `${minutes} min`;
-}
-
-function sessionDate(value, timeZone) {
-  return formatDateTime(value, { timeZone });
 }
 
 function modeName(mode) {
@@ -107,11 +108,12 @@ export default function Focus() {
     ? Math.min(100, Math.max(0, ((timer.planned_seconds - remainingSeconds) / timer.planned_seconds) * 100))
     : 0;
   const cycleProgress = useMemo(
-    () => report ? focusCycleProgress(report.sessions_since_long_break, prefs.long_break_every) : 0,
+    () => (report ? focusCycleProgress(report.sessions_since_long_break, prefs.long_break_every) : 0),
     [report, prefs.long_break_every]
   );
   const maxDuration = selectedMode === 'focus' ? 180 : selectedMode === 'short_break' ? 60 : 120;
-  const durationIsValid = Number.isInteger(Number(durationMinutes)) &&
+  const durationIsValid =
+    Number.isInteger(Number(durationMinutes)) &&
     Number(durationMinutes) >= 1 &&
     Number(durationMinutes) <= maxDuration;
   const targetPercent = report?.daily_target_seconds
@@ -182,148 +184,202 @@ export default function Focus() {
     <>
       <div className="hv-page-head">
         <div>
-          <h1>Focus Timer</h1>
+          <h1 className="hv-display">Focus Timer</h1>
           <p>Work in focused intervals and take intentional breaks.</p>
         </div>
-        {timer && <Badge tone={timer.status === 'running' ? 'primary' : undefined}>{timer.status === 'paused' ? 'Paused' : 'In progress'}</Badge>}
+        {timer && (
+          <Badge tone={timer.status === 'running' ? 'primary' : 'warning'}>
+            {timer.status === 'paused' ? 'Paused' : 'In progress'}
+          </Badge>
+        )}
       </div>
 
+      <HintBanner
+        id="focus-intro"
+        title="Stay in flow across pages"
+        text="While a timer runs, it stays visible in the top bar as you navigate. You can customize session lengths and break cycles anytime in Settings."
+      />
+
       <div className="hv-focus-page">
-        <Card className="hv-focus-main">
-          <CardBody>
+        <section className="hv-focus-instrument" aria-label="Focus timer controls">
+          {!timer ? (
+            <SegmentedTabs
+              label="Session mode"
+              value={mode}
+              onChange={changeMode}
+              tabs={MODES.map(([value, label]) => ({ value, label }))}
+            />
+          ) : (
             <div className="hv-focus-main__mode">
               <span>{modeName(selectedMode)} session</span>
-              {timer && <Badge>{timer.status === 'paused' ? 'Paused' : 'Running'}</Badge>}
+              <Badge tone={timer.status === 'paused' ? 'warning' : 'primary'}>
+                {timer.status === 'paused' ? 'Paused' : 'Running'}
+              </Badge>
             </div>
-            <div className="hv-focus-clock" role="timer" aria-label={`${formatCountdown(shownSeconds)} remaining`}>
-              {formatCountdown(shownSeconds)}
-            </div>
-            <div className="hv-focus-progress" role="progressbar" aria-label="Session progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent}>
-              <span style={{ width: `${progressPercent}%` }} />
-            </div>
-            <p className="hv-muted hv-focus-caption">
-              {timer?.status === 'paused'
-                ? 'Paused - your remaining time is saved.'
-                : timer
-                  ? `${durationLabel(remainingSeconds)} remaining in this session`
-                  : 'Choose a session type and duration to begin.'}
-            </p>
+          )}
 
-            {timerError && (
-              <div className="hv-focus-error">
-                <p className="hv-alert" role="alert">{timerError.message}</p>
-                {timer && remainingSeconds === 0 && (
-                <Button variant="primary" size="sm" disabled={Boolean(action)} onClick={complete}>Retry saving completion</Button>
-                )}
-                {!timer && <Button size="sm" disabled={Boolean(action)} onClick={() => refreshActive().catch(() => {})}>Refresh timer state</Button>}
-              </div>
-            )}
+          <div className="hv-focus-clock" role="timer" aria-label={`${formatCountdown(shownSeconds)} remaining`}>
+            {formatCountdown(shownSeconds)}
+          </div>
 
-            <div className="hv-focus-controls">
-              {!timer ? (
-                <Button variant="primary" size="lg" icon={Play} disabled={!durationIsValid || Boolean(action)} loading={action === 'start' || timerLoading} onClick={start}>
+          <div className="hv-focus-bar-wrap">
+            <ProgressBar
+              value={progressPercent}
+              size="lg"
+              tone={timer?.status === 'paused' ? 'warning' : undefined}
+              label="Session progress"
+            />
+          </div>
+
+          <p className="hv-muted hv-focus-caption">
+            {timer?.status === 'paused'
+              ? 'Paused — your remaining time is saved.'
+              : timer
+                ? `${durationLabel(remainingSeconds)} remaining in this session`
+                : 'Choose a session mode and duration to begin.'}
+          </p>
+
+          {timerError && (
+            <div className="hv-focus-error">
+              <p className="hv-alert" role="alert">{timerError.message}</p>
+              {timer && remainingSeconds === 0 && (
+                <Button variant="primary" size="sm" disabled={Boolean(action)} onClick={complete}>
+                  Retry saving completion
+                </Button>
+              )}
+              {!timer && (
+                <Button size="sm" disabled={Boolean(action)} onClick={() => refreshActive().catch(() => {})}>
+                  Refresh timer state
+                </Button>
+              )}
+            </div>
+          )}
+
+          <div className="hv-focus-controls">
+            {!timer ? (
+              <>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  icon={Play}
+                  disabled={!durationIsValid || Boolean(action)}
+                  loading={action === 'start' || timerLoading}
+                  onClick={start}
+                >
                   Start session
                 </Button>
-              ) : (
-                <>
-                  {timer.status === 'running' ? (
-                    <Button variant="primary" size="lg" icon={Pause} disabled={Boolean(action)} loading={action === 'pause'} onClick={pause}>Pause</Button>
-                  ) : (
-                    <Button variant="primary" size="lg" icon={Play} disabled={Boolean(action)} loading={action === 'resume'} onClick={resume}>Resume</Button>
-                  )}
-                  <Button variant="secondary" size="lg" icon={Check} disabled={Boolean(action)} loading={action === 'complete'} onClick={complete}>Complete</Button>
-                  <Button variant="ghost" icon={Square} disabled={Boolean(action)} loading={action === 'cancel'} onClick={stop}>Stop</Button>
-                  <Button variant="ghost" icon={RotateCcw} disabled={Boolean(action)} onClick={reset}>Reset</Button>
-                </>
-              )}
-              {!timer && <Button variant="ghost" icon={RotateCcw} disabled={Boolean(action)} onClick={reset}>Reset</Button>}
-            </div>
-            {!timer && (
-              <div className="hv-focus-settings">
-                <Field label="Session type" as="select" value={mode} onChange={(event) => changeMode(event.target.value)}>
-                  {MODES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </Field>
-                <Field
-                  label="Duration (minutes)"
-                  type="number"
-                  min={1}
-                  max={maxDuration}
-                  step={1}
-                  value={durationMinutes}
-                  onChange={(event) => setDurationMinutes(event.target.value)}
-                  required
-                  error={!durationIsValid ? `Enter a whole number from 1 to ${maxDuration}.` : undefined}
-                  hint={`Saved default: ${prefs[DURATION_KEYS[mode]]} min`}
-                />
-              </div>
+                <Button variant="ghost" icon={RotateCcw} disabled={Boolean(action)} onClick={reset}>
+                  Reset
+                </Button>
+              </>
+            ) : (
+              <>
+                {timer.status === 'running' ? (
+                  <Button variant="primary" size="lg" icon={Pause} disabled={Boolean(action)} loading={action === 'pause'} onClick={pause}>
+                    Pause
+                  </Button>
+                ) : (
+                  <Button variant="primary" size="lg" icon={Play} disabled={Boolean(action)} loading={action === 'resume'} onClick={resume}>
+                    Resume
+                  </Button>
+                )}
+                <Button variant="secondary" size="lg" icon={Check} disabled={Boolean(action)} loading={action === 'complete'} onClick={complete}>
+                  Complete
+                </Button>
+                <Button variant="ghost" icon={Square} disabled={Boolean(action)} loading={action === 'cancel'} onClick={stop}>
+                  Stop
+                </Button>
+                <Button variant="ghost" icon={RotateCcw} disabled={Boolean(action)} onClick={reset}>
+                  Reset
+                </Button>
+              </>
             )}
-          </CardBody>
-        </Card>
+          </div>
+
+          {!timer && (
+            <div className="hv-focus-settings">
+              <Field
+                label="Duration (minutes)"
+                type="number"
+                min={1}
+                max={maxDuration}
+                step={1}
+                value={durationMinutes}
+                onChange={(event) => setDurationMinutes(event.target.value)}
+                required
+                error={!durationIsValid ? `Enter a whole number from 1 to ${maxDuration}.` : undefined}
+                hint={`Saved default: ${prefs[DURATION_KEYS[mode]]} min`}
+              />
+            </div>
+          )}
+        </section>
 
         <div className="hv-focus-side">
-          <Card>
-            <CardHeader><h2>Today</h2></CardHeader>
-            <CardBody>
-              {reportError ? (
-                <EmptyState icon={AlertTriangle} title="Couldn't load focus stats" text={reportError.message} action={<Button variant="primary" onClick={() => loadReports().catch(() => {})}>Try again</Button>} />
-              ) : !report ? (
-                <Skeleton height={90} />
-              ) : (
-                <div className="hv-focus-daily">
-                  <strong>{durationLabel(report.focus_seconds)}</strong>
-                  <span>{report.completed_sessions} completed focus sessions</span>
-                  <div className="hv-focus-progress" role="progressbar" aria-label="Daily focus target" aria-valuemin={0} aria-valuemax={100} aria-valuenow={targetPercent}>
-                    <span style={{ width: `${targetPercent}%` }} />
-                  </div>
-                  <span>{durationLabel(report.focus_seconds)} of {durationLabel(report.daily_target_seconds)} daily target</span>
-                </div>
-              )}
-            </CardBody>
-          </Card>
-
-          <Card>
-            <CardHeader><h2>Session cycle</h2></CardHeader>
-            <CardBody>
-              <p className="hv-muted">Focus sessions before a long break</p>
-              <div className="hv-focus-cycle" role="group" aria-label={`${cycleProgress} of ${prefs.long_break_every} focus sessions completed`}>
-                {Array.from({ length: prefs.long_break_every }, (_, index) => (
-                  <span key={index} className={index < cycleProgress ? 'is-complete' : ''} />
-                ))}
+          <Section ruled title="Today">
+            {reportError ? (
+              <EmptyState
+                compact
+                icon={AlertTriangle}
+                title="Couldn't load focus stats"
+                text={reportError.message}
+                action={<Button variant="primary" size="sm" onClick={() => loadReports().catch(() => {})}>Try again</Button>}
+              />
+            ) : !report ? (
+              <Skeleton height={86} />
+            ) : (
+              <div className="hv-focus-daily">
+                <strong>{durationLabel(report.focus_seconds)}</strong>
+                <span>{report.completed_sessions} completed focus session{report.completed_sessions === 1 ? '' : 's'}</span>
+                <ProgressBar value={targetPercent} label="Daily focus target" />
+                <span>{durationLabel(report.focus_seconds)} of {durationLabel(report.daily_target_seconds)} daily target</span>
               </div>
-              <p className="hv-focus-cycle__label">{cycleProgress} of {prefs.long_break_every} sessions</p>
-            </CardBody>
-          </Card>
+            )}
+          </Section>
+
+          <Section ruled title="Session cycle" subtitle="Focus sessions before a long break">
+            <div className="hv-focus-cycle" role="group" aria-label={`${cycleProgress} of ${prefs.long_break_every} focus sessions completed`}>
+              {Array.from({ length: prefs.long_break_every }, (_, index) => (
+                <span key={index} className={index < cycleProgress ? 'is-complete' : ''} />
+              ))}
+            </div>
+            <p className="hv-focus-cycle__label">{cycleProgress} of {prefs.long_break_every} sessions</p>
+          </Section>
         </div>
 
-        <Card className="hv-focus-history">
-          <CardHeader><h2>Recent sessions</h2></CardHeader>
-          <CardBody>
-            {reportError ? (
-              <EmptyState icon={AlertTriangle} title="Couldn't load session history" text={reportError.message} action={<Button variant="primary" onClick={() => loadReports().catch(() => {})}>Try again</Button>} />
-            ) : !sessions ? (
-              <Skeleton height={120} />
-            ) : sessions.length === 0 ? (
-              <p className="hv-muted">Your completed and stopped sessions will appear here.</p>
-            ) : (
-              <div className="hv-focus-history__list">
-                {sessions.map((session) => (
-                  <div key={session.id} className="hv-focus-history__row">
-                    <div>
-                      <strong>{session.title || modeName(session.mode)}</strong>
-                      <span>{sessionDate(session.started_at, profile.user.timezone)}</span>
-                    </div>
-                    <div>
+        <Section ruled title="Recent sessions" className="hv-focus-history">
+          {reportError ? (
+            <EmptyState
+              compact
+              icon={AlertTriangle}
+              title="Couldn't load session history"
+              text={reportError.message}
+              action={<Button variant="primary" size="sm" onClick={() => loadReports().catch(() => {})}>Try again</Button>}
+            />
+          ) : !sessions ? (
+            <Skeleton height={110} />
+          ) : sessions.length === 0 ? (
+            <p className="hv-muted">Your completed and stopped sessions will appear here.</p>
+          ) : (
+            <ListRows>
+              {sessions.map((session) => (
+                <ListRow
+                  key={session.id}
+                  compact
+                  title={session.title || modeName(session.mode)}
+                  sub={formatDateTime(session.started_at, { timeZone: profile.user.timezone })}
+                  meta={
+                    <>
                       <Badge tone={session.status === 'completed' ? 'success' : undefined}>
                         {session.status === 'completed' ? 'Completed' : 'Stopped'}
                       </Badge>
                       <span>{durationLabel(session.actual_seconds)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardBody>
-        </Card>
+                    </>
+                  }
+                />
+              ))}
+            </ListRows>
+          )}
+        </Section>
       </div>
     </>
   );

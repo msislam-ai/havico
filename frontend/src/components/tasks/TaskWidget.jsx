@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Plus } from 'lucide-react';
-import { api } from '../../services/api';
+import { AlertTriangle, ArrowRight, CheckSquare, Plus } from 'lucide-react';
+import { api, subscribeDataChange } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Card, CardBody, CardHeader } from '../ui/Card';
+import Section from '../ui/Section';
+import { ListRow, ListRows } from '../ui/ListRow';
+import { ProgressBar } from '../ui/Progress';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
@@ -21,6 +24,7 @@ function statusLabel(status) {
 }
 
 export default function TaskWidget() {
+  const { profile } = useAuth();
   const toast = useToast();
   const [stats, setStats] = useState(null);
   const [error, setError] = useState(null);
@@ -38,6 +42,7 @@ export default function TaskWidget() {
 
   useEffect(() => {
     load();
+    return subscribeDataChange(['/tasks'], load);
   }, [load]);
 
   const createTask = async (data) => {
@@ -60,75 +65,102 @@ export default function TaskWidget() {
 
   return (
     <>
-      <Card className="hv-widget hv-task-widget">
-        <CardHeader>
-          <h3 className="hv-widget__title">Today's tasks</h3>
-          <Button size="sm" icon={Plus} onClick={() => setFormOpen(true)}>Add task</Button>
-        </CardHeader>
-        <CardBody>
-          {error ? (
-            <EmptyState
-              icon={AlertTriangle}
-              title="Couldn't load tasks"
-              text={error.message}
-              action={<Button variant="primary" onClick={load}>Try again</Button>}
-            />
-          ) : !stats ? (
-            <div aria-busy="true">
-              <Skeleton height={18} />
-              <Skeleton height={12} style={{ marginTop: 12 }} />
-            </div>
-          ) : (
-            <>
-              <div className="hv-task-widget__metrics" role="group" aria-label="Today's task progress">
-                <div><strong>{stats.today.total}</strong><span>Today</span></div>
-                <div><strong>{stats.today.completed}</strong><span>Completed</span></div>
-                <div><strong>{stats.today.remaining}</strong><span>Remaining</span></div>
-              </div>
-              <div
-                className="hv-task-progress"
-                role="progressbar"
-                aria-label="Today's task completion"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={todayProgress}
-              >
-                <span style={{ width: `${todayProgress}%` }} />
-              </div>
-              {stats.today.tasks.length ? (
-                <ul className="hv-task-widget__list">
-                  {stats.today.tasks.slice(0, 4).map((task) => (
-                    <li key={task.id}>
-                      <span className={task.status === 'completed' ? 'is-completed' : ''}>{task.title}</span>
-                      <Badge tone={task.status === 'completed' ? 'success' : undefined}>{statusLabel(task.status)}</Badge>
-                    </li>
+      <Section
+        ruled
+        title="Today's tasks"
+        subtitle={
+          stats
+            ? `${stats.today.completed} of ${stats.today.total} done · ${stats.today.remaining} remaining`
+            : undefined
+        }
+        actions={
+          <Button size="sm" variant="secondary" icon={Plus} onClick={() => setFormOpen(true)}>
+            Add task
+          </Button>
+        }
+      >
+        {error ? (
+          <EmptyState
+            compact
+            icon={AlertTriangle}
+            title="Couldn't load tasks"
+            text={error.message}
+            action={<Button variant="primary" size="sm" onClick={load}>Try again</Button>}
+          />
+        ) : !stats ? (
+          <div className="hv-w-skeleton" aria-busy="true">
+            <Skeleton height={8} />
+            <Skeleton height={28} />
+            <Skeleton height={28} />
+          </div>
+        ) : (
+          <>
+            {stats.today.total > 0 && (
+              <ProgressBar value={todayProgress} label="Today's task completion" />
+            )}
+
+            {stats.today.tasks.length ? (
+              <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                {stats.today.tasks.slice(0, 5).map((task) => (
+                  <ListRow
+                    key={task.id}
+                    as="li"
+                    compact
+                    done={task.status === 'completed'}
+                    title={task.title}
+                    meta={
+                      <Badge tone={task.status === 'completed' ? 'success' : task.status === 'in_progress' ? 'primary' : undefined}>
+                        {statusLabel(task.status)}
+                      </Badge>
+                    }
+                  />
+                ))}
+              </ListRows>
+            ) : (
+              <EmptyState
+                compact
+                icon={CheckSquare}
+                title="Clear schedule today"
+                text="Add a task due today to keep your focus sharp."
+                action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setFormOpen(true)}>Add task</Button>}
+              />
+            )}
+
+            {stats.upcoming_deadlines.length > 0 && (
+              <>
+                <div className="hv-w-subhead">Upcoming deadlines</div>
+                <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+                  {stats.upcoming_deadlines.slice(0, 3).map((task) => (
+                    <ListRow
+                      key={task.id}
+                      as="li"
+                      compact
+                      title={task.title}
+                      meta={<time dateTime={task.due_date}>{formatTaskDate(task.due_date)}</time>}
+                    />
                   ))}
-                </ul>
-              ) : (
-                <p className="hv-muted hv-task-widget__empty">No tasks due today. Add one to get started.</p>
-              )}
-              {stats.upcoming_deadlines.length > 0 && (
-                <div className="hv-task-widget__deadlines">
-                  <strong>Upcoming deadlines</strong>
-                  <ul>
-                    {stats.upcoming_deadlines.slice(0, 3).map((task) => (
-                      <li key={task.id}>
-                        <span>{task.title}</span>
-                        <time dateTime={task.due_date}>{formatTaskDate(task.due_date)}</time>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-              <div className="hv-task-widget__footer">
-                <span className="hv-muted">{stats.overdue} overdue</span>
-                <Link to="/tasks">View all tasks <ArrowRight size={14} aria-hidden /></Link>
-              </div>
-            </>
-          )}
-        </CardBody>
-      </Card>
-      <TaskFormModal open={formOpen} onClose={() => setFormOpen(false)} onSave={createTask} saving={saving} />
+                </ListRows>
+              </>
+            )}
+
+            <div className="hv-w-footer">
+              <span className={stats.overdue > 0 ? 'hv-w-overdue hv-w-meta' : 'hv-w-meta'}>
+                {stats.overdue} overdue
+              </span>
+              <Link to="/tasks" className="hv-w-link">
+                View all tasks <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+          </>
+        )}
+      </Section>
+      <TaskFormModal
+        open={formOpen}
+        onClose={() => setFormOpen(false)}
+        onSave={createTask}
+        saving={saving}
+        timeZone={profile?.user?.timezone}
+      />
     </>
   );
 }

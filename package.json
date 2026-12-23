@@ -1,0 +1,21 @@
+{
+  "name": "havico",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build:frontend": "./frontend/node_modules/.bin/vite build frontend",
+    "build": "./frontend/node_modules/.bin/vite build frontend",
+    "dev": "./frontend/node_modules/.bin/vite build frontend && node backend/src/server.js",
+    "start": "node backend/src/server.js",
+    "db:check": "node backend/src/scripts/checkDb.js",
+    "lint": "node --check backend/src/server.js && node --check backend/src/app.js && node --check backend/src/config/db.js && node --check backend/src/config/firebase.js && node --check backend/src/middleware/auth.js && node --check backend/src/scripts/checkDb.js"
+  }
+}

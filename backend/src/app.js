@@ -1,9 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
-import { env } from './config/env.js';
-import { pool } from './config/db.js';
+import { env, isProd } from './config/env.js';
+import { getDatabaseStatus, isMockDb, pool } from './config/db.js';
 import usersRouter from './routes/users.js';
 import tasksRouter from './routes/tasks.js';
 import focusSessionsRouter from './routes/focusSessions.js';
@@ -32,16 +35,34 @@ export function createApp() {
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // correct client IPs behind a hosting proxy (rate limiting)
 
-  app.use(helmet());
+  app.use(helmet({ contentSecurityPolicy: false }));
   app.use(
-    cors({
-      origin(origin, cb) {
-        // Allow same-origin / server-to-server (no Origin header) and the configured browser origins.
-        if (!origin || env.corsOrigins.includes(origin)) return cb(null, true);
-        cb(new Error('Origin not allowed by CORS'));
-      },
-      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-      allowedHeaders: ['Content-Type', 'Authorization'],
+    cors((req, cb) => {
+      const origin = req.header('Origin');
+      const corsOptions = {
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+      };
+      if (!origin || env.corsOrigins.includes(origin)) {
+        return cb(null, { ...corsOptions, origin: true });
+      }
+      try {
+        const originUrl = new URL(origin);
+        const host = req.get('x-forwarded-host') || req.get('host');
+        if (host && originUrl.host === host) {
+          return cb(null, { ...corsOptions, origin: true });
+        }
+        if ((!isProd || isMockDb) && (
+          originUrl.hostname === 'localhost' ||
+          originUrl.hostname === '127.0.0.1' ||
+          originUrl.hostname.endsWith('.run.app')
+        )) {
+          return cb(null, { ...corsOptions, origin: true });
+        }
+      } catch {
+        // invalid Origin header
+      }
+      return cb(null, { ...corsOptions, origin: false });
     })
   );
   app.use(express.json({ limit: '1mb' }));
@@ -51,9 +72,9 @@ export function createApp() {
   app.get('/api/health', async (_req, res) => {
     try {
       await pool.query('SELECT 1');
-      res.json({ status: 'ok', database: 'up' });
+      res.json({ status: 'ok', ...getDatabaseStatus() });
     } catch {
-      res.status(503).json({ status: 'degraded', database: 'down' });
+      res.status(503).json({ status: 'degraded', database: 'down', db_configured: getDatabaseStatus().db_configured });
     }
   });
 
@@ -155,6 +176,15 @@ export function createApp() {
     rateLimit({ windowMs: 15 * 60 * 1000, limit: 60, standardHeaders: true, legacyHeaders: false }),
     pushSubscriptionsRouter
   );
+
+  const frontendDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../frontend/dist');
+  if (fs.existsSync(frontendDist)) {
+    app.use(express.static(frontendDist));
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api')) return next();
+      res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  }
 
   app.use(notFoundHandler);
   app.use(errorHandler);

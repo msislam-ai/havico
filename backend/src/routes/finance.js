@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { pool, query } from '../config/db.js';
+import { pool, query, toSqlLimit } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, conflict, notFound } from '../utils/errors.js';
@@ -325,8 +325,8 @@ router.get(
     const transactions = await query(
       `SELECT id, type, CAST(amount AS CHAR) AS amount, category, CAST(currency AS CHAR) AS currency,
               payment_method, description, notes, txn_date, created_at, updated_at
-       FROM transactions WHERE ${clauses.join(' AND ')} ORDER BY txn_date DESC, id DESC LIMIT ?`,
-      [...params, limit]
+       FROM transactions WHERE ${clauses.join(' AND ')} ORDER BY txn_date DESC, id DESC LIMIT ${toSqlLimit(limit, 50)}`,
+      params
     );
     res.json({ transactions });
   })

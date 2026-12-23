@@ -20,12 +20,16 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { formatTaskDate } from '../utils/taskDates';
-import { Card, CardBody, CardHeader } from '../components/ui/Card';
+import { Card, CardBody } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
 import Skeleton from '../components/ui/Skeleton';
+import Section from '../components/ui/Section';
+import HintBanner from '../components/ui/HintBanner';
+import { MetricStrip, Metric } from '../components/ui/MetricStrip';
+import { ProgressBar } from '../components/ui/Progress';
 import { ConfirmDialog } from '../components/ui/Modal';
 import RecoveryFormModal from '../components/recovery/RecoveryFormModal';
 import './Recovery.css';
@@ -41,15 +45,6 @@ const statusLabels = {
 function StatusBadge({ status }) {
   const variant = status === 'completed' ? 'success' : status === 'paused' ? 'primary' : undefined;
   return <Badge tone={variant}>{statusLabels[status] || status}</Badge>;
-}
-
-function Metric({ label, value, suffix }) {
-  return (
-    <div className="hv-recovery-metric">
-      <strong>{value}<small>{suffix}</small></strong>
-      <span>{label}</span>
-    </div>
-  );
 }
 
 export default function Recovery() {
@@ -266,10 +261,10 @@ export default function Recovery() {
   const writable = status !== 'archived';
 
   return (
-    <>
+    <div className="hv-recovery-page">
       <div className="hv-page-head">
         <div>
-          <h1>Your recovery, at your pace</h1>
+          <h1 className="hv-display">Your recovery, at your pace</h1>
           <p>Private progress tracking without pressure or judgment.</p>
         </div>
         <Button variant="primary" icon={Plus} onClick={() => { setEditing(null); setFormOpen(true); }}>
@@ -277,43 +272,45 @@ export default function Recovery() {
         </Button>
       </div>
 
+      <HintBanner
+        id="recovery-intro"
+        title="Private, judgment-free tracking"
+        text="Recovery entries stay private to your account. Log check-ins, pauses, or reflections at whatever pace supports you best."
+      />
+
       <div className="hv-recovery-layout">
         <aside className="hv-recovery-sidebar">
-          <Card>
-            <CardHeader><h2>Your challenges</h2></CardHeader>
-            <CardBody>
-              {error ? (
-                <EmptyState icon={AlertTriangle} title="Couldn't load challenges" text={error.message} action={<Button variant="primary" onClick={loadChallenges}>Try again</Button>} />
-              ) : !challenges ? (
-                <div aria-busy="true"><Skeleton height={44} /><Skeleton height={44} style={{ marginTop: 10 }} /></div>
-              ) : challenges.length ? (
-                <ul className="hv-recovery-list">
-                  {challenges.map((challenge) => (
-                    <li key={challenge.id}>
-                      <button
-                        type="button"
-                        className={`hv-recovery-list__item ${selectedId === challenge.id ? 'is-selected' : ''}`}
-                        onClick={() => setSelectedId(challenge.id)}
-                        aria-current={selectedId === challenge.id ? 'true' : undefined}
-                      >
-                        <span className="hv-recovery-list__title">{challenge.name}</span>
-                        <span className="hv-recovery-list__meta">
-                          <StatusBadge status={challenge.status} />
-                          {challenge.category && <small>{challenge.category}</small>}
-                        </span>
-                        <span className="hv-task-progress" role="progressbar" aria-label={`${challenge.name} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={challenge.stats.completion_percentage}>
-                          <span style={{ width: `${challenge.stats.completion_percentage}%` }} />
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <EmptyState icon={ShieldCheck} title="A fresh start, when you're ready" text="Create a challenge to track the kind of progress that matters to you." />
-              )}
-              <p className="hv-recovery-privacy"><LockKeyhole size={14} aria-hidden /> Your challenge details are private to your account.</p>
-            </CardBody>
-          </Card>
+          <div className="hv-recovery-sidebar-panel">
+            <h2>Your challenges</h2>
+            {error ? (
+              <EmptyState icon={AlertTriangle} title="Couldn't load challenges" text={error.message} action={<Button variant="primary" onClick={loadChallenges}>Try again</Button>} />
+            ) : !challenges ? (
+              <div aria-busy="true"><Skeleton height={44} /><Skeleton height={44} style={{ marginTop: 10 }} /></div>
+            ) : challenges.length ? (
+              <ul className="hv-recovery-list">
+                {challenges.map((challenge) => (
+                  <li key={challenge.id}>
+                    <button
+                      type="button"
+                      className={`hv-recovery-list__item ${selectedId === challenge.id ? 'is-selected' : ''}`}
+                      onClick={() => setSelectedId(challenge.id)}
+                      aria-current={selectedId === challenge.id ? 'true' : undefined}
+                    >
+                      <span className="hv-recovery-list__title">{challenge.name}</span>
+                      <span className="hv-recovery-list__meta">
+                        <StatusBadge status={challenge.status} />
+                        {challenge.category && <small>{challenge.category}</small>}
+                      </span>
+                      <ProgressBar value={challenge.stats.completion_percentage} max={100} size="sm" label={`${challenge.name} progress`} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <EmptyState icon={ShieldCheck} title="A fresh start, when you're ready" text="Create a challenge to track the kind of progress that matters to you." />
+            )}
+            <p className="hv-recovery-privacy"><LockKeyhole size={14} aria-hidden /> Your challenge details are private to your account.</p>
+          </div>
         </aside>
 
         <main className="hv-recovery-main">
@@ -323,44 +320,41 @@ export default function Recovery() {
             <Card><CardBody aria-busy="true"><Skeleton height={28} /><Skeleton height={120} style={{ marginTop: 16 }} /></CardBody></Card>
           ) : detail ? (
             <>
-              <Card className="hv-recovery-hero">
-                <CardBody>
-                  <div className="hv-recovery-hero__top">
-                    <div>
-                      <div className="hv-recovery-title">
-                        <span className="hv-recovery-title__icon"><Heart size={20} aria-hidden /></span>
-                        <div>
-                          <h2>{detail.challenge.name}</h2>
-                          <div className="hv-recovery-title__meta">
-                            <StatusBadge status={status} />
-                            {detail.challenge.category && <span>{detail.challenge.category}</span>}
-                            <span>Attempt {detail.challenge.attempt}</span>
-                          </div>
+              <div className="hv-recovery-hero">
+                <div className="hv-recovery-hero__top">
+                  <div>
+                    <div className="hv-recovery-title">
+                      <span className="hv-recovery-title__icon"><Heart size={20} aria-hidden /></span>
+                      <div>
+                        <h2>{detail.challenge.name}</h2>
+                        <div className="hv-recovery-title__meta">
+                          <StatusBadge status={status} />
+                          {detail.challenge.category && <span>{detail.challenge.category}</span>}
+                          <span>Attempt {detail.challenge.attempt}</span>
                         </div>
                       </div>
-                      {detail.challenge.description && <p className="hv-recovery-description">{detail.challenge.description}</p>}
                     </div>
-                    {writable && <Button size="sm" icon={Pencil} onClick={openEdit}>Edit</Button>}
+                    {detail.challenge.description && <p className="hv-recovery-description">{detail.challenge.description}</p>}
                   </div>
-                  <div className="hv-recovery-progress">
-                    <div className="hv-recovery-progress__labels">
-                      <span>{detail.challenge.stats.days_completed} check-in days completed</span>
-                      <strong>{detail.challenge.stats.completion_percentage}%</strong>
-                    </div>
-                    <div className="hv-task-progress" role="progressbar" aria-label="Challenge completion" aria-valuemin={0} aria-valuemax={100} aria-valuenow={detail.challenge.stats.completion_percentage}>
-                      <span style={{ width: `${detail.challenge.stats.completion_percentage}%` }} />
-                    </div>
-                    <div className="hv-recovery-progress__dates">
-                      <span>Started {formatTaskDate(detail.challenge.current_attempt.start_date)}</span>
-                      <span>Target {formatTaskDate(detail.challenge.stats.target_date)}</span>
-                    </div>
+                  {writable && <Button size="sm" icon={Pencil} onClick={openEdit}>Edit</Button>}
+                </div>
+                <div className="hv-recovery-progress">
+                  <div className="hv-recovery-progress__labels">
+                    <span>{detail.challenge.stats.days_completed} check-in days completed</span>
+                    <strong>{detail.challenge.stats.completion_percentage}%</strong>
                   </div>
-                  <div className="hv-recovery-metrics">
-                    <Metric label="Days completed" value={detail.challenge.stats.days_completed} />
-                    <Metric label="Days remaining" value={detail.challenge.stats.days_remaining} />
-                    <Metric label="Current streak" value={detail.challenge.stats.current_streak} suffix=" days" />
-                    <Metric label="Longest streak" value={detail.challenge.stats.longest_streak} suffix=" days" />
+                  <ProgressBar value={detail.challenge.stats.completion_percentage} max={100} tone="success" label="Challenge completion" />
+                  <div className="hv-recovery-progress__dates">
+                    <span>Started {formatTaskDate(detail.challenge.current_attempt.start_date)}</span>
+                    <span>Target {formatTaskDate(detail.challenge.stats.target_date)}</span>
                   </div>
+                </div>
+                <MetricStrip label="Challenge progress">
+                  <Metric label="Days completed" value={detail.challenge.stats.days_completed} tone="primary" />
+                  <Metric label="Days remaining" value={detail.challenge.stats.days_remaining} />
+                  <Metric label="Current streak" value={`${detail.challenge.stats.current_streak}d`} />
+                  <Metric label="Longest streak" value={`${detail.challenge.stats.longest_streak}d`} />
+                </MetricStrip>
                   {detail.challenge.motivation && (
                     <div className="hv-recovery-motivation">
                       <strong>Your reason</strong>
@@ -400,121 +394,109 @@ export default function Recovery() {
                       Archive
                     </Button>
                   )}
-                </CardBody>
-              </Card>
-
-              <div className="hv-recovery-columns">
-                <Card>
-                  <CardHeader>
-                    <h2>Milestones</h2>
-                    <span className="hv-muted">{detail.challenge.milestones.filter((item) => item.completed).length} of {detail.challenge.milestones.length} reached</span>
-                  </CardHeader>
-                  <CardBody>
-                    {detail.challenge.milestones.length ? (
-                      <ul className="hv-recovery-milestones">
-                        {detail.challenge.milestones.map((milestone) => (
-                          <li key={milestone.id} className={milestone.completed ? 'is-completed' : ''}>
-                            <span className="hv-recovery-milestones__mark">{milestone.completed ? <Check size={14} aria-hidden /> : <CircleHelp size={14} aria-hidden />}</span>
-                            <span><strong>{milestone.label}</strong><small>After {milestone.day_number} check-in days</small></span>
-                            {writable && <Button variant="ghost" size="sm" icon={Trash2} iconOnly onClick={() => deleteMilestone(milestone)} aria-label={`Remove ${milestone.label}`} />}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="hv-muted">Add milestones that feel meaningful to you.</p>
-                    )}
-                    {writable && (
-                      <form className="hv-recovery-milestone-form" onSubmit={saveMilestone}>
-                        <Field label="Day" type="number" min={1} max={detail.challenge.current_attempt.target_days} value={milestoneDay} onChange={(event) => setMilestoneDay(event.target.value)} />
-                        <Field label="Milestone" value={milestoneLabel} maxLength={100} onChange={(event) => setMilestoneLabel(event.target.value)} placeholder="A meaningful moment" />
-                        <Button type="submit" icon={Plus} loading={milestoneSaving} aria-label="Add milestone">Add</Button>
-                      </form>
-                    )}
-                  </CardBody>
-                </Card>
-
-                <Card>
-                  <CardHeader><h2>Private notes</h2><LockKeyhole size={15} aria-label="Private" /></CardHeader>
-                  <CardBody>
-                    <form className="hv-recovery-note-form" onSubmit={saveNote}>
-                      <Field
-                        label={editingNote ? 'Edit note' : 'Add a note'}
-                        as="textarea"
-                        value={noteBody}
-                        maxLength={5000}
-                        onChange={(event) => setNoteBody(event.target.value)}
-                        placeholder="Write something for yourself…"
-                        hint="Visible only in your authenticated account."
-                      />
-                      <div>
-                        <Button type="submit" variant="primary" size="sm" loading={noteSaving} disabled={!noteBody.trim()}>
-                          {editingNote ? 'Save note' : 'Save private note'}
-                        </Button>
-                        {editingNote && <Button size="sm" onClick={() => { setEditingNote(null); setNoteBody(''); }}>Cancel</Button>}
-                      </div>
-                    </form>
-                    {detail.notes.length ? (
-                      <ul className="hv-recovery-notes">
-                        {detail.notes.map((note) => (
-                          <li key={note.id}>
-                            <div><time>{formatTaskDate(note.note_date)}</time><p>{note.body}</p></div>
-                            <div className="hv-recovery-notes__actions">
-                              <Button variant="ghost" size="sm" icon={Pencil} iconOnly aria-label="Edit note" onClick={() => { setEditingNote(note); setNoteBody(note.body); }} />
-                              <Button variant="ghost" size="sm" icon={Trash2} iconOnly aria-label="Delete note" onClick={() => deleteNote(note)} />
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="hv-muted hv-recovery-note-empty">No notes yet. Add one whenever it feels useful.</p>
-                    )}
-                  </CardBody>
-                </Card>
               </div>
 
               <div className="hv-recovery-columns">
-                <Card>
-                  <CardHeader><h2>Attempt history</h2></CardHeader>
-                  <CardBody>
-                    <ol className="hv-recovery-attempts">
-                      {detail.attempts.map((attempt) => (
-                        <li key={attempt.id}>
-                          <span className="hv-recovery-attempts__dot" />
-                          <div>
-                            <div className="hv-recovery-attempts__title">
-                              <strong>Attempt {attempt.attempt_number}</strong>
-                              <StatusBadge status={attempt.status} />
-                            </div>
-                            <p>{formatTaskDate(attempt.start_date)} · {attempt.stats.days_completed} check-in days · longest streak {attempt.stats.longest_streak} days</p>
-                            {attempt.ended_at && <small>Ended {formatTaskDate(String(attempt.ended_at).slice(0, 10))}</small>}
+                <Section
+                  title="Milestones"
+                  subtitle={`${detail.challenge.milestones.filter((item) => item.completed).length} of ${detail.challenge.milestones.length} reached`}
+                  ruled
+                >
+                  {detail.challenge.milestones.length ? (
+                    <ul className="hv-recovery-milestones">
+                      {detail.challenge.milestones.map((milestone) => (
+                        <li key={milestone.id} className={milestone.completed ? 'is-completed' : ''}>
+                          <span className="hv-recovery-milestones__mark">{milestone.completed ? <Check size={14} aria-hidden /> : <CircleHelp size={14} aria-hidden />}</span>
+                          <span><strong>{milestone.label}</strong><small>After {milestone.day_number} check-in days</small></span>
+                          {writable && <Button variant="ghost" size="sm" icon={Trash2} iconOnly onClick={() => deleteMilestone(milestone)} aria-label={`Remove ${milestone.label}`} />}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="hv-muted">Add milestones that feel meaningful to you.</p>
+                  )}
+                  {writable && (
+                    <form className="hv-recovery-milestone-form" onSubmit={saveMilestone}>
+                      <Field label="Day" type="number" min={1} max={detail.challenge.current_attempt.target_days} value={milestoneDay} onChange={(event) => setMilestoneDay(event.target.value)} />
+                      <Field label="Milestone" value={milestoneLabel} maxLength={100} onChange={(event) => setMilestoneLabel(event.target.value)} placeholder="A meaningful moment" />
+                      <Button type="submit" icon={Plus} loading={milestoneSaving} aria-label="Add milestone">Add</Button>
+                    </form>
+                  )}
+                </Section>
+
+                <Section title="Private notes" ruled actions={<LockKeyhole size={15} aria-label="Private" style={{ color: 'var(--text-muted)' }} />}>
+                  <form className="hv-recovery-note-form" onSubmit={saveNote}>
+                    <Field
+                      label={editingNote ? 'Edit note' : 'Add a note'}
+                      as="textarea"
+                      value={noteBody}
+                      maxLength={5000}
+                      onChange={(event) => setNoteBody(event.target.value)}
+                      placeholder="Write something for yourself…"
+                      hint="Visible only in your authenticated account."
+                    />
+                    <div>
+                      <Button type="submit" variant="primary" size="sm" loading={noteSaving} disabled={!noteBody.trim()}>
+                        {editingNote ? 'Save note' : 'Save private note'}
+                      </Button>
+                      {editingNote && <Button size="sm" onClick={() => { setEditingNote(null); setNoteBody(''); }}>Cancel</Button>}
+                    </div>
+                  </form>
+                  {detail.notes.length ? (
+                    <ul className="hv-recovery-notes">
+                      {detail.notes.map((note) => (
+                        <li key={note.id}>
+                          <div><time>{formatTaskDate(note.note_date)}</time><p>{note.body}</p></div>
+                          <div className="hv-recovery-notes__actions">
+                            <Button variant="ghost" size="sm" icon={Pencil} iconOnly aria-label="Edit note" onClick={() => { setEditingNote(note); setNoteBody(note.body); }} />
+                            <Button variant="ghost" size="sm" icon={Trash2} iconOnly aria-label="Delete note" onClick={() => deleteNote(note)} />
                           </div>
                         </li>
                       ))}
-                    </ol>
-                  </CardBody>
-                </Card>
+                    </ul>
+                  ) : (
+                    <p className="hv-muted hv-recovery-note-empty">No notes yet. Add one whenever it feels useful.</p>
+                  )}
+                </Section>
+              </div>
 
-                <Card>
-                  <CardHeader><h2>Check-in history</h2></CardHeader>
-                  <CardBody>
-                    {detail.activity.length ? (
-                      <ul className="hv-recovery-activity">
-                        {detail.activity.slice(0, 30).map((activity) => (
-                          <li key={activity.id} className={activity.type === 'relapse' ? 'is-setback' : ''}>
-                            <span>{activity.type === 'relapse' ? <RotateCcw size={15} aria-hidden /> : <Check size={15} aria-hidden />}</span>
-                            <div>
-                              <strong>{activity.type === 'relapse' ? 'Restart recorded' : 'Progress check-in'}</strong>
-                              <time>{formatTaskDate(activity.log_date)}</time>
-                              {activity.journal && <p>{activity.journal}</p>}
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="hv-muted">Your check-ins and restarts will appear here.</p>
-                    )}
-                  </CardBody>
-                </Card>
+              <div className="hv-recovery-columns">
+                <Section title="Attempt history" ruled>
+                  <ol className="hv-recovery-attempts">
+                    {detail.attempts.map((attempt) => (
+                      <li key={attempt.id}>
+                        <span className="hv-recovery-attempts__dot" />
+                        <div>
+                          <div className="hv-recovery-attempts__title">
+                            <strong>Attempt {attempt.attempt_number}</strong>
+                            <StatusBadge status={attempt.status} />
+                          </div>
+                          <p>{formatTaskDate(attempt.start_date)} · {attempt.stats.days_completed} check-in days · longest streak {attempt.stats.longest_streak} days</p>
+                          {attempt.ended_at && <small>Ended {formatTaskDate(String(attempt.ended_at).slice(0, 10))}</small>}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </Section>
+
+                <Section title="Check-in history" ruled>
+                  {detail.activity.length ? (
+                    <ul className="hv-recovery-activity">
+                      {detail.activity.slice(0, 30).map((activity) => (
+                        <li key={activity.id} className={activity.type === 'relapse' ? 'is-setback' : ''}>
+                          <span>{activity.type === 'relapse' ? <RotateCcw size={14} aria-hidden /> : <Check size={14} aria-hidden />}</span>
+                          <div>
+                            <strong>{activity.type === 'relapse' ? 'Restart recorded' : 'Progress check-in'}</strong>
+                            <time>{formatTaskDate(activity.log_date)}</time>
+                            {activity.journal && <p>{activity.journal}</p>}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="hv-muted">Your check-ins and restarts will appear here.</p>
+                  )}
+                </Section>
               </div>
 
               {detail.challenge.motivation && (
@@ -546,6 +528,6 @@ export default function Recovery() {
         onCancel={() => !busy && setConfirmation(null)}
         onConfirm={() => confirmation?.action()}
       />
-    </>
+    </div>
   );
 }
