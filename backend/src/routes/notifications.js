@@ -205,12 +205,12 @@ router.get(
       params.push(cursor.createdAt, cursor.createdAt, cursor.id);
     }
     const [rows, countRows] = await Promise.all([
-      query(
-        `SELECT id, type, title, body, link, due_at, read_at, created_at
-         FROM notifications WHERE ${clauses.join(' AND ')}
-         ORDER BY created_at DESC, id DESC LIMIT ?`,
-        [...params, limit + 1]
-      ),
+query(
+  `SELECT id, type, title, body, link, due_at, read_at, created_at
+   FROM notifications WHERE ${clauses.join(' AND ')}
+   ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}`,
+  params
+),
       query('SELECT COUNT(*) AS unread FROM notifications WHERE user_id = ? AND read_at IS NULL', [req.user.id]),
     ]);
     const hasMore = rows.length > limit;

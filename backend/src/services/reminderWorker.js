@@ -234,38 +234,51 @@ async function materializeReminderJobs(now = Date.now()) {
   if (jobs.length) await insertJobs(jobs);
 }
 
+
 export async function claimJobs(executor = pool) {
   const conn = await executor.getConnection();
+
   try {
     await conn.beginTransaction();
+
     const [jobs] = await conn.execute(
       `SELECT * FROM reminder_jobs
        WHERE (status = 'pending' AND due_at <= UTC_TIMESTAMP())
           OR (status = 'processing' AND locked_until <= UTC_TIMESTAMP())
        ORDER BY due_at, id
-       LIMIT ?
-       FOR UPDATE SKIP LOCKED`,
-      [BATCH_SIZE]
+       LIMIT ${BATCH_SIZE}
+       FOR UPDATE SKIP LOCKED`
     );
+
     if (jobs.length) {
       const ids = jobs.map((job) => job.id);
+
       await conn.execute(
         `UPDATE reminder_jobs
-         SET status = 'processing', attempts = attempts + 1,
+         SET status = 'processing',
+             attempts = attempts + 1,
              locked_until = DATE_ADD(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)
          WHERE id IN (${ids.map(() => '?').join(',')})`,
         ids
       );
     }
+
     await conn.commit();
-    return jobs.map((job) => ({ ...job, attempts: Number(job.attempts) + 1 }));
+
+    return jobs.map((job) => ({
+      ...job,
+      attempts: Number(job.attempts) + 1,
+    }));
+
   } catch (err) {
     await conn.rollback();
     throw err;
+
   } finally {
     conn.release();
   }
 }
+
 
 async function loadReminderDetails(job) {
   if (job.source_type === 'reminder') {

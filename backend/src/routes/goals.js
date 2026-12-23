@@ -90,14 +90,26 @@ const milestoneUpdateSchema = z.object({
   'Provide at least one field to update'
 );
 
-async function listGoals(userId, where, params = [], orderBy = 'g.deadline IS NULL ASC, g.deadline ASC, g.updated_at DESC', limit = 200) {
+async function listGoals(
+  userId,
+  where,
+  params = [],
+  orderBy = 'g.deadline IS NULL ASC, g.deadline ASC, g.updated_at DESC',
+  limit = 200
+) {
+  // Only allow safe, internally supplied integer limits.
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200) {
+    throw new RangeError('Invalid goal list limit');
+  }
+
   const rows = await query(
     `${goalSelect}
      WHERE g.user_id = ? AND ${where}
      ORDER BY ${orderBy}
-     LIMIT ?`,
-    [userId, ...params, limit]
+     LIMIT ${limit}`,
+    [userId, ...params]
   );
+
   return rows.map(calculateGoalProgress);
 }
 
