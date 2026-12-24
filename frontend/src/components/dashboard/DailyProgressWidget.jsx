@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight } from 'lucide-react';
-import { api, subscribeDataChange } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { Metric, MetricStrip } from '../ui/MetricStrip';
 import { ProgressBar } from '../ui/Progress';
 import Skeleton from '../ui/Skeleton';
@@ -17,35 +17,60 @@ function formatFocusDuration(seconds) {
   return `${mins}m`;
 }
 
+function formatDelta(value, suffix = '') {
+  const n = Math.round(Number(value) || 0);
+  if (!n) return null;
+  return `${n > 0 ? '+' : ''}${n}${suffix} vs yesterday`;
+}
+
 export default function DailyProgressWidget() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const requestIdRef = useRef(0);
 
   const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
     if (!silent) setLoading(true);
-    const [tasksRes, habitsRes, focusRes] = await Promise.allSettled([
-      api.get('/tasks/stats'),
-      api.get('/habits/today'),
-      api.get('/focus-sessions/stats'),
-    ]);
-
-    setData({
-      tasks: tasksRes.status === 'fulfilled' ? tasksRes.value : null,
-      habits: habitsRes.status === 'fulfilled' ? habitsRes.value : null,
-      focus: focusRes.status === 'fulfilled' ? focusRes.value : null,
-      allFailed:
-        tasksRes.status === 'rejected' &&
-        habitsRes.status === 'rejected' &&
-        focusRes.status === 'rejected',
-    });
-    if (!silent) setLoading(false);
+    try {
+      const [overview, rewards] = await Promise.all([
+        api.get('/dashboard/overview'),
+        api.get('/rewards/overview').catch(() => null),
+      ]);
+      if (requestId !== requestIdRef.current) return;
+      setData({ overview, rewards, allFailed: false });
+    } catch {
+      if (requestId !== requestIdRef.current) return;
+      setData((prev) => (silent && prev && !prev.allFailed ? prev : { overview: null, allFailed: true }));
+    } finally {
+      if (requestId === requestIdRef.current && !silent) setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     load();
-    return subscribeDataChange(['/tasks', '/habits', '/focus-sessions', '/focus'], () => {
-      load({ silent: true });
-    });
+    const stopData = subscribeDataChange(
+      [
+        '/tasks',
+        '/habits',
+        '/focus-sessions',
+        '/focus',
+        '/goals',
+        '/projects',
+        '/events',
+        '/exams',
+        '/dashboard',
+        '/rewards',
+        '/recovery',
+        '/users/me/preferences',
+        '/users/me',
+      ],
+      () => load({ silent: true })
+    );
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   if (loading) {
@@ -68,22 +93,38 @@ export default function DailyProgressWidget() {
     return (
       <div className="hv-alert hv-w-error" role="status">
         <span>Couldn&apos;t load today&apos;s summary.</span>
-        <Button size="sm" onClick={load}>Try again</Button>
+        <Button size="sm" onClick={() => load()}>Try again</Button>
       </div>
     );
   }
 
-  const tasksToday = data?.tasks?.today;
-  const overdue = Number(data?.tasks?.overdue || 0);
-  const taskPct = tasksToday?.total ? Math.round((tasksToday.completed / tasksToday.total) * 100) : 0;
+  const dp = data?.overview?.daily_progress;
+  const op = data?.overview?.overall_progress;
+  const habitsOverview = data?.overview?.habits_overview;
 
-  const habitsToday = data?.habits;
-  const habitPct = Number(habitsToday?.completion_percentage || 0);
+  const tasksTotal = Number(dp?.tasks_today_total || 0);
+  const tasksDone = Number(dp?.tasks_today_completed || 0);
+  const tasksRemaining = Number(dp?.tasks_today_remaining || 0);
+  const overdue = Number(dp?.tasks_overdue || 0);
+  const taskPct = tasksTotal ? Math.round((tasksDone / tasksTotal) * 100) : 0;
 
-  const focusSeconds = Number(data?.focus?.focus_seconds || 0);
-  const focusTarget = Number(data?.focus?.daily_target_seconds || 0);
+  const habitsTotal = Number(habitsOverview?.total || 0);
+  const habitsDone = Number(habitsOverview?.completed || 0);
+  const habitsMissed = Number(habitsOverview?.missed_count || 0);
+  const habitPct = Number(habitsOverview?.completion_percentage || 0);
+  const weekHabitConsistency = Number(op?.week?.habit_consistency_percent || 0);
+
+  const focusSeconds = Number(dp?.focus_actual_seconds || 0);
+  const focusTarget = Number(dp?.daily_target_seconds || dp?.focus_planned_seconds || 0);
   const focusPct = focusTarget ? Math.min(100, Math.round((focusSeconds / focusTarget) * 100)) : 0;
-  const sessions = Number(data?.focus?.completed_sessions || 0);
+  const sessions = Number(dp?.focus_sessions_completed || 0);
+  const weekFocusSeconds = Number(op?.week?.focus_actual_seconds || 0);
+  const score = Number(dp?.productivity_score || 0);
+  const scoreDelta = dp?.deltas ? formatDelta(dp.deltas.score_delta, ' pts') : null;
+  const weekAvgProgress = Number(op?.week?.avg_progress_percent || 0);
+  const weekActiveDays = Number(op?.week?.days_active || 0);
+  const rewardProfile = data?.rewards?.profile;
+  const rewardSummary = data?.rewards?.summary;
 
   return (
     <div className="hv-dash__summary">
@@ -94,13 +135,14 @@ export default function DailyProgressWidget() {
               Tasks today <ArrowUpRight size={12} aria-hidden />
             </Link>
           }
-          value={tasksToday ? `${tasksToday.completed} / ${tasksToday.total}` : '—'}
+          value={dp ? `${tasksDone} / ${tasksTotal}` : '—'}
           tone={overdue > 0 ? 'warning' : undefined}
           sub={
-            tasksToday ? (
+            dp ? (
               <>
-                {overdue > 0 ? `${overdue} overdue` : `${tasksToday.remaining} remaining`}
-                {tasksToday.total > 0 && (
+                {overdue > 0 ? `${overdue} overdue` : `${tasksRemaining} remaining`}
+                {weekActiveDays > 1 ? ` · 7d ${weekAvgProgress}% avg` : ''}
+                {tasksTotal > 0 && (
                   <div className="hv-daily-metric__bar">
                     <ProgressBar value={taskPct} size="sm" label="Tasks completed today" />
                   </div>
@@ -118,13 +160,17 @@ export default function DailyProgressWidget() {
               Habits today <ArrowUpRight size={12} aria-hidden />
             </Link>
           }
-          value={habitsToday ? `${habitsToday.completed} / ${habitsToday.total}` : '—'}
-          tone={habitsToday?.total > 0 && habitPct === 100 ? 'success' : undefined}
+          value={habitsOverview ? `${habitsDone} / ${habitsTotal}` : '—'}
+          tone={habitsTotal > 0 && habitPct === 100 ? 'success' : habitsMissed > 0 ? 'warning' : undefined}
           sub={
-            habitsToday ? (
+            habitsOverview ? (
               <>
-                {habitsToday.total > 0 ? `${habitPct}% consistent today` : 'No habits scheduled'}
-                {habitsToday.total > 0 && (
+                {habitsTotal > 0
+                  ? habitsMissed > 0
+                    ? `${habitsMissed} missed · ${habitPct}% today`
+                    : `${habitPct}% today${weekHabitConsistency > 0 ? ` · 7d ${weekHabitConsistency}%` : ''}`
+                  : 'No habits scheduled'}
+                {habitsTotal > 0 && (
                   <div className="hv-daily-metric__bar">
                     <ProgressBar value={habitPct} size="sm" tone="success" label="Habits completed today" />
                   </div>
@@ -142,11 +188,13 @@ export default function DailyProgressWidget() {
               Focus time <ArrowUpRight size={12} aria-hidden />
             </Link>
           }
-          value={data?.focus ? formatFocusDuration(focusSeconds) : '—'}
+          value={dp ? formatFocusDuration(focusSeconds) : '—'}
           sub={
-            data?.focus ? (
+            dp ? (
               <>
-                {focusTarget > 0 ? `of ${formatFocusDuration(focusTarget)} target` : 'No daily target set'}
+                {focusTarget > 0
+                  ? `of ${formatFocusDuration(focusTarget)} target${weekFocusSeconds > focusSeconds ? ` · 7d ${formatFocusDuration(weekFocusSeconds)}` : ''}`
+                  : 'No daily target set'}
                 {focusTarget > 0 && (
                   <div className="hv-daily-metric__bar">
                     <ProgressBar value={focusPct} size="sm" label="Daily focus target progress" />
@@ -165,16 +213,29 @@ export default function DailyProgressWidget() {
               Focus sessions <ArrowUpRight size={12} aria-hidden />
             </Link>
           }
-          value={data?.focus ? sessions : '—'}
+          value={dp ? sessions : '—'}
           sub={
-            data?.focus
-              ? sessions === 0
-                ? 'Start a session to begin'
-                : `completed today`
+            dp
+              ? score > 0
+                ? `${score}% score${scoreDelta ? ` · ${scoreDelta}` : ''}`
+                : sessions === 0
+                  ? 'Start a session to begin'
+                  : 'completed today'
               : 'Unavailable'
           }
         />
       </MetricStrip>
+      {rewardProfile && (
+        <div className="hv-w-footer" style={{ marginTop: 8 }}>
+          <span className="hv-w-meta">
+            Level {rewardProfile.level} · {rewardProfile.total_xp} XP ({rewardProfile.progress_percent}% to Lv {rewardProfile.level + 1})
+            {rewardSummary ? ` · ${rewardSummary.unlocked_count}/${rewardSummary.total_count} awards` : ''}
+          </span>
+          <Link to="/achievements" className="hv-w-link">
+            Achievements <ArrowUpRight size={13} aria-hidden />
+          </Link>
+        </div>
+      )}
     </div>
   );
 }

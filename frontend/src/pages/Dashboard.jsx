@@ -1,19 +1,39 @@
-import { Suspense, useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowUp, Hourglass, SlidersHorizontal } from 'lucide-react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Briefcase,
+  CalendarPlus,
+  CheckSquare,
+  FilePlus2,
+  Flame,
+  Hourglass,
+  Plus,
+  SlidersHorizontal,
+  Target,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import { api } from '../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../services/api';
 import { WIDGET_REGISTRY } from '../config/widgetRegistry';
+import { localToday } from '../utils/calendar';
 import { formatDate } from '../utils/dateTime';
 import { MetricStrip } from '../components/ui/MetricStrip';
 import Button from '../components/ui/Button';
 import Drawer from '../components/ui/Drawer';
+import Dropdown from '../components/ui/Dropdown';
 import EmptyState from '../components/ui/EmptyState';
 import HintBanner from '../components/ui/HintBanner';
 import Section from '../components/ui/Section';
 import Skeleton from '../components/ui/Skeleton';
 import Badge from '../components/ui/Badge';
+import TaskFormModal from '../components/tasks/TaskFormModal';
+import HabitFormModal from '../components/habits/HabitFormModal';
+import GoalFormModal from '../components/goals/GoalFormModal';
+import ProjectFormModal from '../components/projects/ProjectFormModal';
+import EventFormModal, { initialEventValues } from '../components/calendar/EventFormModal';
 import './Dashboard.css';
 
 function greeting(timeZone) {
@@ -28,13 +48,14 @@ function greeting(timeZone) {
   return 'Good evening';
 }
 
-function renderWidget(entry) {
+function renderWidget(entry, userId) {
   const widget = WIDGET_REGISTRY[entry.widget_key];
   const Component = widget?.Component;
+  const widgetKey = `${userId}:${entry.widget_key}`;
   if (Component) {
     return (
       <Suspense
-        key={entry.widget_key}
+        key={widgetKey}
         fallback={
           <div className="hv-w-skeleton" aria-busy="true">
             <Skeleton width="35%" height={14} />
@@ -49,7 +70,7 @@ function renderWidget(entry) {
   }
   return (
     <Section
-      key={entry.widget_key}
+      key={widgetKey}
       title={widget?.label || entry.widget_key}
       actions={<Badge>Unavailable</Badge>}
     >
@@ -66,23 +87,99 @@ function renderWidget(entry) {
 export default function Dashboard() {
   const { profile } = useAuth();
   const toast = useToast();
+  const navigate = useNavigate();
   const { user } = profile;
+  const userId = user.id;
   const [widgets, setWidgets] = useState(null);
   const [error, setError] = useState(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [savingWidgets, setSavingWidgets] = useState(false);
+  const [quickKind, setQuickKind] = useState(null);
+  const [quickSaving, setQuickSaving] = useState(false);
+  const [eventInitial, setEventInitial] = useState(null);
+  const [eventConflicts, setEventConflicts] = useState([]);
+  const requestIdRef = useRef(0);
+  const skipNextSelfSyncRef = useRef(false);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const openQuick = (kind) => {
+    if (kind === 'event') {
+      setEventConflicts([]);
+      setEventInitial(initialEventValues(localToday(user.timezone)));
+    }
+    setQuickKind(kind);
+  };
+
+  const quickCreate = async (kind, payload) => {
+    setQuickSaving(true);
     try {
-      setWidgets((await api.get('/users/me/widgets')).widgets);
+      const endpoints = {
+        task: ['/tasks', 'Task created.'],
+        habit: ['/habits', 'Habit created.'],
+        goal: ['/goals', 'Goal created.'],
+        project: ['/projects', 'Project created.'],
+        event: ['/events', 'Event created.'],
+      };
+      const [endpoint, message] = endpoints[kind];
+      await api.post(endpoint, payload);
+      setQuickKind(null);
+      setEventConflicts([]);
+      toast.success(message);
     } catch (err) {
-      setError(err);
+      if (kind === 'event' && err.code === 'CONFLICT' && err.conflicts?.length) {
+        setEventConflicts(err.conflicts);
+      } else {
+        toast.error(err.message);
+      }
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  const quickCreateNote = async () => {
+    setQuickSaving(true);
+    try {
+      const { note } = await api.post('/notes', { title: 'Untitled', content: '' });
+      navigate(`/notes?note=${note.id}`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setQuickSaving(false);
+    }
+  };
+
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
+    try {
+      const res = await api.get('/users/me/widgets');
+      if (requestId !== requestIdRef.current) return;
+      setWidgets(res.widgets);
+      setError(null);
+    } catch (err) {
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(err);
     }
   }, []);
 
   useEffect(() => {
+    setWidgets(null);
+    setError(null);
     load();
+  }, [userId, load]);
+
+  useEffect(() => {
+    const stopData = subscribeDataChange(['/users/me/widgets'], () => {
+      if (skipNextSelfSyncRef.current) {
+        skipNextSelfSyncRef.current = false;
+        return;
+      }
+      load({ silent: true });
+    });
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const persistWidgets = async (next) => {
@@ -90,12 +187,14 @@ export default function Dashboard() {
     const normalised = next.map((w, position) => ({ ...w, position }));
     setWidgets(normalised);
     setSavingWidgets(true);
+    skipNextSelfSyncRef.current = true;
     try {
       const res = await api.put('/users/me/widgets', {
         widgets: normalised.map(({ widget_key, visible, position }) => ({ widget_key, visible, position })),
       });
       setWidgets(res.widgets);
     } catch (err) {
+      skipNextSelfSyncRef.current = false;
       setWidgets(previous);
       toast.error(err.message);
     } finally {
@@ -135,15 +234,56 @@ export default function Dashboard() {
           </h1>
           <p className="hv-dash__date">{today}</p>
         </div>
-        <Button
-          variant="secondary"
-          size="sm"
-          icon={SlidersHorizontal}
-          onClick={() => setCustomizeOpen(true)}
-          disabled={!widgets}
-        >
-          Customize
-        </Button>
+        <div className="hv-dash__head-actions">
+          <Dropdown
+            menuClassName="hv-quick-menu"
+            trigger={({ open, toggle, menuId }) => (
+              <Button
+                variant="primary"
+                size="sm"
+                icon={Plus}
+                aria-expanded={open}
+                aria-controls={menuId}
+                loading={quickSaving && !quickKind}
+                onClick={toggle}
+              >
+                Quick add
+              </Button>
+            )}
+          >
+            {(close) => (
+              <>
+                <button type="button" role="menuitem" className="hv-quick-menu__item" onClick={() => { close(); openQuick('task'); }}>
+                  <CheckSquare size={15} aria-hidden /> New task
+                </button>
+                <button type="button" role="menuitem" className="hv-quick-menu__item" onClick={() => { close(); openQuick('habit'); }}>
+                  <Flame size={15} aria-hidden /> New habit
+                </button>
+                <button type="button" role="menuitem" className="hv-quick-menu__item" onClick={() => { close(); openQuick('event'); }}>
+                  <CalendarPlus size={15} aria-hidden /> New event
+                </button>
+                <button type="button" role="menuitem" className="hv-quick-menu__item" onClick={() => { close(); openQuick('goal'); }}>
+                  <Target size={15} aria-hidden /> New goal
+                </button>
+                <button type="button" role="menuitem" className="hv-quick-menu__item" onClick={() => { close(); openQuick('project'); }}>
+                  <Briefcase size={15} aria-hidden /> New project
+                </button>
+                <button type="button" role="menuitem" className="hv-quick-menu__item" onClick={() => { close(); quickCreateNote(); }}>
+                  <FilePlus2 size={15} aria-hidden /> New note
+                </button>
+              </>
+            )}
+          </Dropdown>
+          <Button
+            variant="secondary"
+            size="sm"
+            icon={SlidersHorizontal}
+            onClick={() => setCustomizeOpen(true)}
+            disabled={!widgets}
+          >
+            Customize
+          </Button>
+        </div>
       </header>
 
       <HintBanner
@@ -192,15 +332,15 @@ export default function Dashboard() {
         />
       ) : (
         <>
-          {topWidgets.map(renderWidget)}
+          {topWidgets.map((entry) => renderWidget(entry, userId))}
 
           {bodyWidgets.length > 0 && (
             <div className={`hv-dash__grid ${hasTwoColumns ? '' : 'hv-dash__grid--single'}`}>
               {mainWidgets.length > 0 && (
-                <div className="hv-dash__col">{mainWidgets.map(renderWidget)}</div>
+                <div className="hv-dash__col">{mainWidgets.map((entry) => renderWidget(entry, userId))}</div>
               )}
               {railWidgets.length > 0 && (
-                <div className="hv-dash__col">{railWidgets.map(renderWidget)}</div>
+                <div className="hv-dash__col">{railWidgets.map((entry) => renderWidget(entry, userId))}</div>
               )}
             </div>
           )}
@@ -265,6 +405,42 @@ export default function Dashboard() {
           </div>
         )}
       </Drawer>
+
+      <TaskFormModal
+        open={quickKind === 'task'}
+        onClose={() => setQuickKind(null)}
+        onSave={(data) => quickCreate('task', data)}
+        saving={quickSaving}
+        timeZone={user.timezone}
+      />
+      <HabitFormModal
+        open={quickKind === 'habit'}
+        onClose={() => setQuickKind(null)}
+        onSave={(data) => quickCreate('habit', data)}
+        saving={quickSaving}
+      />
+      <GoalFormModal
+        open={quickKind === 'goal'}
+        onClose={() => setQuickKind(null)}
+        onSave={(data) => quickCreate('goal', data)}
+        saving={quickSaving}
+      />
+      <ProjectFormModal
+        open={quickKind === 'project'}
+        onClose={() => setQuickKind(null)}
+        onSave={(data) => quickCreate('project', data)}
+        saving={quickSaving}
+      />
+      <EventFormModal
+        open={quickKind === 'event'}
+        initialValues={eventInitial}
+        saving={quickSaving}
+        conflicts={eventConflicts}
+        timeZone={user.timezone}
+        onClearConflicts={() => setEventConflicts([])}
+        onClose={() => { setQuickKind(null); setEventConflicts([]); }}
+        onSave={(data) => quickCreate('event', data)}
+      />
     </div>
   );
 }

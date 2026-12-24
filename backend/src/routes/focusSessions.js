@@ -6,6 +6,8 @@ import { validate } from '../middleware/validate.js';
 import { asyncHandler, badRequest, conflict, notFound } from '../utils/errors.js';
 import { elapsedSeconds, localDayUtcBounds, remainingSeconds, toIsoUtc } from '../services/focusTimer.js';
 import { loadOwnedSubject, loadOwnedTopic } from '../services/study.js';
+import { recordUserActivitySnapshot } from '../services/dashboardHistory.js';
+import { processFocusSessionReward } from '../services/rewards.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -192,9 +194,19 @@ router.post(
       );
       return { active: await selectActive(conn, req.user.id), session: null };
     });
+    let rewards = null;
+    if (result.session?.status === 'completed') {
+      await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+      try {
+        rewards = await processFocusSessionReward(req.user.id, req.user.timezone, result.session);
+      } catch (err) {
+        console.warn('[rewards] focus pause-complete reward skipped:', err.message);
+      }
+    }
     res.json({
       active: result.active ? publicActive(result.active) : null,
       session: result.session,
+      ...(rewards ? { rewards } : {}),
     });
   })
 );
@@ -231,7 +243,14 @@ router.post(
       if (!active) throw notFound('No active focus timer');
       return finishActive(conn, req.user.id, active, 'completed');
     });
-    res.json({ session });
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    let rewards = null;
+    try {
+      rewards = await processFocusSessionReward(req.user.id, req.user.timezone, session);
+    } catch (err) {
+      console.warn('[rewards] focus complete reward skipped:', err.message);
+    }
+    res.json(rewards ? { session, rewards } : { session });
   })
 );
 
@@ -247,7 +266,16 @@ router.post(
         : 'abandoned';
       return finishActive(conn, req.user.id, active, status);
     });
-    res.json({ session });
+    let rewards = null;
+    if (session?.status === 'completed') {
+      await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+      try {
+        rewards = await processFocusSessionReward(req.user.id, req.user.timezone, session);
+      } catch (err) {
+        console.warn('[rewards] focus cancel-complete reward skipped:', err.message);
+      }
+    }
+    res.json(rewards ? { session, rewards } : { session });
   })
 );
 

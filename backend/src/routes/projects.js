@@ -6,6 +6,8 @@ import { validate } from '../middleware/validate.js';
 import { addDays, localDateInZone } from '../services/habits.js';
 import { assertOwnedProject, recordProjectActivity } from '../services/projects.js';
 import { asyncHandler, conflict, notFound } from '../utils/errors.js';
+import { recordUserActivitySnapshot } from '../services/dashboardHistory.js';
+import { processProjectCompletionReward } from '../services/rewards.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -164,32 +166,40 @@ router.get(
   asyncHandler(async (req, res) => {
     const today = localDateInZone(new Date(), req.user.timezone);
     const throughDate = addDays(today, 30);
-    const [activeProjects, upcomingDeadlines, recentlyUpdated] = await Promise.all([
+    const [activeProjects, overdueProjects, upcomingDeadlines, recentlyUpdated] = await Promise.all([
       listProjects(
         req.user.id,
         "p.status IN ('planning','active','on_hold')",
-        [],
-        'p.updated_at DESC',
+        [today],
+        "CASE WHEN p.deadline IS NOT NULL AND p.deadline < ? THEN 0 ELSE 1 END ASC, FIELD(p.priority, 'urgent', 'high', 'medium', 'low'), FIELD(p.status, 'active', 'planning', 'on_hold'), p.deadline IS NULL ASC, p.deadline ASC, p.id ASC",
+        5
+      ),
+      listProjects(
+        req.user.id,
+        "p.status IN ('planning','active','on_hold') AND p.deadline < ?",
+        [today],
+        "FIELD(p.priority, 'urgent', 'high', 'medium', 'low'), p.deadline ASC, p.id ASC",
         5
       ),
       listProjects(
         req.user.id,
         "p.status IN ('planning','active','on_hold') AND p.deadline >= ? AND p.deadline <= ?",
         [today, throughDate],
-        'p.deadline ASC, p.updated_at DESC',
+        "p.deadline ASC, FIELD(p.priority, 'urgent', 'high', 'medium', 'low'), p.id ASC",
         5
       ),
       listProjects(
         req.user.id,
         "p.status <> 'archived'",
         [],
-        'p.updated_at DESC',
+        'p.updated_at DESC, p.id DESC',
         5
       ),
     ]);
     res.json({
       today,
       active_projects: activeProjects,
+      overdue_projects: overdueProjects,
       upcoming_deadlines: upcomingDeadlines,
       recently_updated: recentlyUpdated,
     });
@@ -242,6 +252,7 @@ router.post(
     } finally {
       connection.release();
     }
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(201).json({ project: await loadOwnedProject(req.user.id, projectId) });
   })
 );
@@ -297,7 +308,17 @@ router.patch(
     } finally {
       connection.release();
     }
-    res.json({ project: await loadOwnedProject(req.user.id, projectId) });
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    const updatedProject = await loadOwnedProject(req.user.id, projectId);
+    let rewards = null;
+    if (updatedProject.status === 'completed' && current.status !== 'completed') {
+      try {
+        rewards = await processProjectCompletionReward(req.user.id, req.user.timezone, updatedProject);
+      } catch (err) {
+        console.warn('[rewards] project completion reward skipped:', err.message);
+      }
+    }
+    res.json(rewards ? { project: updatedProject, rewards } : { project: updatedProject });
   })
 );
 
@@ -367,6 +388,7 @@ router.delete(
       [projectId, req.user.id]
     );
     if (!result.affectedRows) throw notFound('Project not found');
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(204).end();
   })
 );

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, FileText, Plus } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
@@ -18,19 +18,30 @@ export default function NotesWidget() {
   const [notes, setNotes] = useState(null);
   const [error, setError] = useState(null);
   const [creating, setCreating] = useState(false);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
       const { notes: result } = await api.get('/notes?sort=updated_desc');
+      if (requestId !== requestIdRef.current) return;
       setNotes(result.slice(0, 4));
+      setError(null);
     } catch (err) {
-      setError(err);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(err);
     }
   }, []);
 
   useEffect(() => {
     load();
+    const stopData = subscribeDataChange(['/notes'], () => load({ silent: true }));
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const createNote = async () => {
@@ -57,7 +68,7 @@ export default function NotesWidget() {
       {error ? (
         <div className="hv-alert hv-w-error" role="alert">
           <span>{error.message}</span>
-          <Button size="sm" variant="secondary" onClick={load}>Try again</Button>
+          <Button size="sm" variant="secondary" onClick={() => load()}>Try again</Button>
         </div>
       ) : !notes ? (
         <div className="hv-w-skeleton" aria-busy="true">

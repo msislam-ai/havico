@@ -5,6 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { localDateString, formatTaskDate } from '../utils/taskDates';
+import { notifyRewards } from '../utils/rewardToast';
 import { Metric, MetricStrip } from '../components/ui/MetricStrip';
 import { ProgressBar } from '../components/ui/Progress';
 import Section from '../components/ui/Section';
@@ -250,8 +251,9 @@ export default function Tasks() {
   const changeStatus = async (task, status) => {
     setBusyTaskId(task.id);
     try {
-      await api.patch(`/tasks/${task.id}/status`, { status });
-      toast.success(status === 'completed' ? 'Task completed.' : 'Task status updated.');
+      const res = await api.patch(`/tasks/${task.id}/status`, { status });
+      if (status === 'completed') notifyRewards(toast, res?.rewards, 'Task completed.');
+      else toast.success('Task status updated.');
       await load();
     } catch (err) {
       toast.error(err.message);

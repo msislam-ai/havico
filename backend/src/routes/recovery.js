@@ -6,6 +6,7 @@ import { validate } from '../middleware/validate.js';
 import { addDays, isDateString, localDateInZone } from '../services/habits.js';
 import { calculateAttemptProgress } from '../services/recovery.js';
 import { asyncHandler, badRequest, conflict, notFound } from '../utils/errors.js';
+import { processRecoveryReward } from '../services/rewards.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -399,7 +400,7 @@ router.post(
     const logDate = parsed.data.date || today;
     if (logDate > today) throw badRequest('Future check-ins are not allowed');
 
-    await transaction(async (conn) => {
+    const rewardMeta = await transaction(async (conn) => {
       const challenge = await loadOwnedChallenge(req.user.id, challengeId, conn, true);
       if (challenge.status !== 'active') throw conflict('Only active challenges can be checked in');
       const attempt = await loadCurrentAttempt(req.user.id, challenge, conn, true);
@@ -423,8 +424,21 @@ router.post(
          VALUES (?, ?, ?, ?, 'checkin')`,
         [req.user.id, challengeId, attempt.id, logDate]
       );
+      return { attemptId: String(attempt.id), title: challenge.title };
     });
-    res.status(201).json({ check_in: { challenge_id: challengeId, date: logDate } });
+    let rewards = null;
+    try {
+      rewards = await processRecoveryReward(req.user.id, req.user.timezone, 'checkin', {
+        challengeId,
+        attemptId: rewardMeta.attemptId,
+        title: rewardMeta.title,
+        logDate,
+      });
+    } catch (err) {
+      console.warn('[rewards] recovery check-in reward skipped:', err.message);
+    }
+    const payload = { check_in: { challenge_id: challengeId, date: logDate } };
+    res.status(201).json(rewards ? { ...payload, rewards } : payload);
   })
 );
 
@@ -491,7 +505,7 @@ router.post(
   '/:id/complete',
   asyncHandler(async (req, res) => {
     const challengeId = idSchema.parse(req.params.id);
-    await transaction(async (conn) => {
+    const rewardMeta = await transaction(async (conn) => {
       const challenge = await loadOwnedChallenge(req.user.id, challengeId, conn, true);
       if (challenge.status !== 'active') throw conflict('Only active challenges can be completed');
       const attempt = await loadCurrentAttempt(req.user.id, challenge, conn, true);
@@ -516,8 +530,19 @@ router.post(
          WHERE id = ? AND user_id = ?`,
         [challengeId, req.user.id]
       );
+      return { attemptId: String(attempt.id), title: challenge.title };
     });
-    res.json({ status: 'completed' });
+    let rewards = null;
+    try {
+      rewards = await processRecoveryReward(req.user.id, req.user.timezone, 'complete', {
+        challengeId,
+        attemptId: rewardMeta.attemptId,
+        title: rewardMeta.title,
+      });
+    } catch (err) {
+      console.warn('[rewards] recovery complete reward skipped:', err.message);
+    }
+    res.json(rewards ? { status: 'completed', rewards } : { status: 'completed' });
   })
 );
 

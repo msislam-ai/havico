@@ -21,6 +21,7 @@ import Skeleton from '../components/ui/Skeleton';
 import Badge from '../components/ui/Badge';
 import Modal, { ConfirmDialog } from '../components/ui/Modal';
 import HintBanner from '../components/ui/HintBanner';
+import AdvancedOptions from '../components/ui/AdvancedOptions';
 import './Notes.css';
 
 function plainText(html = '') {
@@ -330,37 +331,49 @@ function NoteEditor({ note, userId, onSaved, onConflict }) {
           {saveState === 'saved' ? 'Saved' : saveState === 'saving' ? 'Saving…' : saveState === 'unsaved' ? 'Unsaved changes' : saveState === 'conflict' ? 'Needs review' : 'Save failed'}
         </span>
       </div>
-      <div className="hv-note-writing__organization">
-        <Field label="Folder" as="select" value={folderId} onChange={(event) => { setFolderId(event.target.value); scheduleSave({ folderId: event.target.value }); }}>
-          <option value="">No folder</option>
-          {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
-        </Field>
-        <Field label="Category" value={category} maxLength={60} placeholder="e.g. Work" onChange={(event) => { setCategory(event.target.value); scheduleSave({ category: event.target.value }); }} />
-        <Field label="Tags" value={tagsText} maxLength={500} placeholder="Comma-separated" onChange={(event) => { setTagsText(event.target.value); scheduleSave({ tagsText: event.target.value }); }} />
-      </div>
-      <div className="hv-note-writing__organization hv-note-writing__links">
-        {[
-          ['project_id', 'Project', 'projects', 'name'],
-          ['task_id', 'Task', 'tasks', 'title'],
-          ['goal_id', 'Goal', 'goals', 'title'],
-          ['subject_id', 'Study subject', 'subjects', 'name'],
-        ].map(([field, label, key, titleKey]) => (
-          <Field
-            key={field}
-            label={`Linked ${label.toLowerCase()}`}
-            as="select"
-            value={related[field]}
-            onChange={(event) => {
-              const next = { ...related, [field]: event.target.value };
-              setRelated(next);
-              scheduleSave({ related: next });
-            }}
-          >
-            <option value="">No {label.toLowerCase()}</option>
-            {relatedOptions[key].map((item) => <option key={item.id} value={item.id}>{item[titleKey]}</option>)}
+      <AdvancedOptions
+        label="Organization & links"
+        defaultOpen={false}
+        summary={(() => {
+          const count = (folderId ? 1 : 0)
+            + (category.trim() ? 1 : 0)
+            + (tagsText.trim() ? 1 : 0)
+            + Object.values(related).filter(Boolean).length;
+          return count > 0 ? `${count} set` : 'Folder, category, tags, links';
+        })()}
+      >
+        <div className="hv-note-writing__organization">
+          <Field label="Folder" as="select" value={folderId} onChange={(event) => { setFolderId(event.target.value); scheduleSave({ folderId: event.target.value }); }}>
+            <option value="">No folder</option>
+            {folders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
           </Field>
-        ))}
-      </div>
+          <Field label="Category" value={category} maxLength={60} placeholder="e.g. Work, Study" onChange={(event) => { setCategory(event.target.value); scheduleSave({ category: event.target.value }); }} />
+          <Field label="Tags" value={tagsText} maxLength={500} placeholder="e.g. exam, ideas" onChange={(event) => { setTagsText(event.target.value); scheduleSave({ tagsText: event.target.value }); }} />
+        </div>
+        <div className="hv-note-writing__organization hv-note-writing__links">
+          {[
+            ['project_id', 'Project', 'projects', 'name'],
+            ['task_id', 'Task', 'tasks', 'title'],
+            ['goal_id', 'Goal', 'goals', 'title'],
+            ['subject_id', 'Study subject', 'subjects', 'name'],
+          ].map(([field, label, key, titleKey]) => (
+            <Field
+              key={field}
+              label={`Linked ${label.toLowerCase()}`}
+              as="select"
+              value={related[field]}
+              onChange={(event) => {
+                const next = { ...related, [field]: event.target.value };
+                setRelated(next);
+                scheduleSave({ related: next });
+              }}
+            >
+              <option value="">No {label.toLowerCase()}</option>
+              {relatedOptions[key].map((item) => <option key={item.id} value={item.id}>{item[titleKey]}</option>)}
+            </Field>
+          ))}
+        </div>
+      </AdvancedOptions>
       {recoveryDraft && (
         <div className="hv-note-recovery" role="status">
           <span>A local draft was recovered from this session.</span>

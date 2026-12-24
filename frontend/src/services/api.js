@@ -19,26 +19,115 @@ async function authToken() {
 }
 
 const DATA_CHANGED_EVENT = 'havico:data-changed';
+const TAB_ID = typeof crypto !== 'undefined' && crypto.randomUUID
+  ? crypto.randomUUID()
+  : `tab-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+
+let activeDataUserId = null;
+let mutationEpoch = 0;
+const inFlightGets = new Map();
+const dataChannel = typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel(DATA_CHANGED_EVENT)
+  : null;
+
+export function setDataChangeUser(userId) {
+  const next = userId == null ? null : String(userId);
+  if (next !== activeDataUserId) {
+    activeDataUserId = next;
+    mutationEpoch += 1;
+    inFlightGets.clear();
+  }
+}
+
+function dispatchLocalDataChange(detail) {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail }));
+}
+
+if (dataChannel) {
+  dataChannel.addEventListener('message', (event) => {
+    const detail = event?.data;
+    if (!detail || detail.tabId === TAB_ID) return;
+    if (!detail.userId || !activeDataUserId || String(detail.userId) !== activeDataUserId) return;
+    dispatchLocalDataChange(detail);
+  });
+}
 
 function emitDataChange(method, path) {
   if (typeof window === 'undefined' || method === 'GET') return;
-  window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail: { method, path } }));
+  const detail = {
+    method,
+    path,
+    userId: activeDataUserId,
+    tabId: TAB_ID,
+    at: Date.now(),
+  };
+  dispatchLocalDataChange(detail);
+  if (dataChannel && activeDataUserId) {
+    try {
+      dataChannel.postMessage(detail);
+    } catch {
+      /* ignore BroadcastChannel errors in restricted contexts */
+    }
+  }
 }
 
-export function subscribeDataChange(prefixes, listener) {
+export function subscribeDataChange(prefixes, listener, options = {}) {
   if (typeof window === 'undefined') return () => {};
   const list = Array.isArray(prefixes) ? prefixes : [prefixes];
+  const debounceMs = options.debounceMs ?? 60;
+  let timer = null;
+  let lastDetail = null;
+
+  const flush = () => {
+    timer = null;
+    const detail = lastDetail;
+    lastDetail = null;
+    if (detail) listener(detail);
+  };
+
   const handler = (event) => {
-    const path = event?.detail?.path || '';
-    if (list.some((prefix) => path.startsWith(prefix))) {
-      listener(event.detail);
+    const detail = event?.detail;
+    if (!detail) return;
+    if (detail.userId && activeDataUserId && String(detail.userId) !== activeDataUserId) return;
+    const path = detail.path || '';
+    if (!list.some((prefix) => path.startsWith(prefix))) return;
+    lastDetail = detail;
+    if (debounceMs <= 0) {
+      flush();
+      return;
+    }
+    if (timer === null) {
+      timer = window.setTimeout(flush, debounceMs);
     }
   };
+
   window.addEventListener(DATA_CHANGED_EVENT, handler);
-  return () => window.removeEventListener(DATA_CHANGED_EVENT, handler);
+  return () => {
+    window.removeEventListener(DATA_CHANGED_EVENT, handler);
+    if (timer !== null) window.clearTimeout(timer);
+  };
 }
 
-async function request(method, path, body) {
+export function subscribeVisibilityRefresh(listener, minIntervalMs = 15_000) {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+  let lastRun = Date.now();
+  const trigger = () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - lastRun < minIntervalMs) return;
+    lastRun = now;
+    listener();
+  };
+  document.addEventListener('visibilitychange', trigger);
+  window.addEventListener('focus', trigger);
+  return () => {
+    document.removeEventListener('visibilitychange', trigger);
+    window.removeEventListener('focus', trigger);
+  };
+}
+
+async function executeRequest(method, path, body) {
   // The ID token is attached here; the server derives the user identity from it, never from the body.
   const token = await authToken();
   let res;
@@ -65,8 +154,24 @@ async function request(method, path, body) {
       requiresConfirmation: e?.requires_confirmation === true,
     });
   }
-  if (method !== 'GET') emitDataChange(method, path);
+  if (method !== 'GET') {
+    mutationEpoch += 1;
+    inFlightGets.clear();
+    emitDataChange(method, path);
+  }
   return data;
+}
+
+function request(method, path, body) {
+  if (method !== 'GET') return executeRequest(method, path, body);
+  const key = `${activeDataUserId || 'anon'}:${mutationEpoch}:${path}`;
+  const existing = inFlightGets.get(key);
+  if (existing) return existing;
+  const pending = executeRequest('GET', path, undefined).finally(() => {
+    if (inFlightGets.get(key) === pending) inFlightGets.delete(key);
+  });
+  inFlightGets.set(key, pending);
+  return pending;
 }
 
 export const api = {

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, BookOpenCheck, CalendarDays, Plus } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { formatDate } from '../../utils/dateTime';
 import Section from '../ui/Section';
 import { ListRow, ListRows } from '../ui/ListRow';
@@ -13,18 +13,33 @@ import Skeleton from '../ui/Skeleton';
 export default function ExamsWidget() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
-      setData(await api.get('/exams/widget'));
+      const next = await api.get('/exams/widget');
+      if (requestId !== requestIdRef.current) return;
+      setData(next);
+      setError(null);
     } catch (loadError) {
-      setError(loadError);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(loadError);
     }
   }, []);
 
   useEffect(() => {
     load();
+    const stopData = subscribeDataChange(
+      ['/exams', '/study', '/dashboard', '/users/me'],
+      () => load({ silent: true })
+    );
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const next = data?.upcoming[0] || null;
@@ -45,7 +60,7 @@ export default function ExamsWidget() {
           icon={AlertTriangle}
           title="Couldn't load exams"
           text={error.message}
-          action={<Button size="sm" onClick={load}>Try again</Button>}
+          action={<Button size="sm" onClick={() => load()}>Try again</Button>}
         />
       ) : !data ? (
         <div className="hv-w-skeleton" aria-busy="true">

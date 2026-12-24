@@ -141,6 +141,89 @@ export function calculateHabitStats(habit, logDates, today, weekStartsOn = 0) {
   };
 }
 
+export function calculateHabitMissedInfo(habit, logDates, today, weekStartsOn = 0) {
+  const completed = new Set([...new Set(logDates)].filter(isDateString));
+  const createdDate = habit.created_local_date && isDateString(habit.created_local_date)
+    ? habit.created_local_date
+    : today;
+
+  if (habit.frequency === 'weekly') {
+    const target = Number(habit.weekly_target || 1);
+    const currentWeek = weekStart(today, weekStartsOn);
+    const counts = weeklyCounts([...completed], weekStartsOn);
+    const doneThisWeek = counts.get(currentWeek) || 0;
+    const remaining = Math.max(0, target - doneThisWeek);
+    const weekEnd = addDays(currentWeek, 6);
+    const daysLeftInWeek = Math.max(0, daysBetween(today, weekEnd) + 1);
+    const atRisk = remaining > 0 && (remaining >= daysLeftInWeek || daysLeftInWeek <= 2);
+    return {
+      missed_yesterday: false,
+      missed_last_scheduled: false,
+      missed_last_date: null,
+      missed_count_7d: 0,
+      at_risk: atRisk,
+    };
+  }
+
+  const yesterday = addDays(today, -1);
+  const missedYesterday = yesterday >= createdDate
+    && isHabitScheduled(habit, yesterday)
+    && !completed.has(yesterday);
+
+  let missedLastScheduled = false;
+  let missedLastDate = null;
+  const searchFloor = createdDate > addDays(today, -14) ? createdDate : addDays(today, -14);
+  for (let date = yesterday; date >= searchFloor; date = addDays(date, -1)) {
+    if (!isHabitScheduled(habit, date)) continue;
+    if (!completed.has(date)) {
+      missedLastScheduled = true;
+      missedLastDate = date;
+    }
+    break;
+  }
+
+  let missedCount7d = 0;
+  const weekFloor = createdDate > addDays(today, -7) ? createdDate : addDays(today, -7);
+  for (let date = weekFloor; date <= yesterday; date = addDays(date, 1)) {
+    if (isHabitScheduled(habit, date) && !completed.has(date)) missedCount7d++;
+  }
+
+  return {
+    missed_yesterday: missedYesterday,
+    missed_last_scheduled: missedLastScheduled,
+    missed_last_date: missedLastDate,
+    missed_count_7d: missedCount7d,
+    at_risk: missedLastScheduled || missedCount7d >= 2,
+  };
+}
+
+export function rankTodayHabits(habits) {
+  return [...habits].sort((a, b) => {
+    const aDone = a.completed ? 1 : 0;
+    const bDone = b.completed ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+
+    const aMissed = a.missed_last_scheduled || a.missed_yesterday ? 1 : 0;
+    const bMissed = b.missed_last_scheduled || b.missed_yesterday ? 1 : 0;
+    if (aMissed !== bMissed) return bMissed - aMissed;
+
+    const aRisk = a.at_risk ? 1 : 0;
+    const bRisk = b.at_risk ? 1 : 0;
+    if (aRisk !== bRisk) return bRisk - aRisk;
+
+    const aStreak = Number(a.stats?.current_streak || 0);
+    const bStreak = Number(b.stats?.current_streak || 0);
+    if ((aStreak > 0) !== (bStreak > 0)) return bStreak > 0 ? 1 : -1;
+
+    const aRate = Number(a.stats?.completion_rate ?? 0);
+    const bRate = Number(b.stats?.completion_rate ?? 0);
+    if (aRate !== bRate) return aRate - bRate;
+
+    if (aStreak !== bStreak) return bStreak - aStreak;
+    return Number(a.id) - Number(b.id);
+  });
+}
+
 export function localDateInZone(value, timeZone) {
   const parts = new Intl.DateTimeFormat('en', {
     timeZone,

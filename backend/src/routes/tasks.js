@@ -4,6 +4,8 @@ import { pool, query } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { assertOwnedProject, recordProjectActivity } from '../services/projects.js';
+import { recordUserActivitySnapshot } from '../services/dashboardHistory.js';
+import { processTaskCompletionReward } from '../services/rewards.js';
 import { asyncHandler, notFound } from '../utils/errors.js';
 
 const router = Router();
@@ -230,6 +232,45 @@ router.get(
   })
 );
 
+const PRIORITY_SCORE = { urgent: 40, high: 30, medium: 20, low: 10 };
+const STATUS_SCORE = { in_progress: 6, in_review: 4, pending: 0, todo: 0, completed: 0 };
+
+function dayDiff(fromDate, toDate) {
+  const from = Date.parse(`${fromDate}T00:00:00.000Z`);
+  const to = Date.parse(`${toDate}T00:00:00.000Z`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return 0;
+  return Math.round((to - from) / 86400000);
+}
+
+export function taskPriorityScore(task, today) {
+  const status = task.status === 'todo' ? 'pending' : task.status;
+  if (status === 'completed') return -1000;
+  let score = (PRIORITY_SCORE[task.priority] || 10) + (STATUS_SCORE[status] || 0);
+  if (task.due_date) {
+    if (task.due_date < today) {
+      const daysOverdue = Math.min(20, Math.max(1, dayDiff(task.due_date, today)));
+      score += 50 + daysOverdue;
+    } else if (task.due_date === today) {
+      score += 25;
+    }
+  }
+  return score;
+}
+
+export function rankTasks(tasks, today) {
+  return [...tasks].sort((a, b) => {
+    const aDone = a.status === 'completed' ? 1 : 0;
+    const bDone = b.status === 'completed' ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+    const scoreDiff = taskPriorityScore(b, today) - taskPriorityScore(a, today);
+    if (scoreDiff !== 0) return scoreDiff;
+    const aDue = a.due_date || '9999-12-31';
+    const bDue = b.due_date || '9999-12-31';
+    if (aDue !== bDue) return aDue.localeCompare(bDue);
+    return Number(a.id) - Number(b.id);
+  });
+}
+
 router.get(
   '/stats',
   asyncHandler(async (req, res) => {
@@ -247,20 +288,37 @@ router.get(
        FROM tasks WHERE user_id = ?`,
       [today, today, today, today, req.user.id]
     );
-    const todayTasks = await query(
-      `SELECT * FROM tasks
-       WHERE user_id = ? AND due_date = ?
-       ORDER BY status = 'completed' ASC, FIELD(priority, 'urgent', 'high', 'medium', 'low'), created_at DESC
-       LIMIT 5`,
-      [req.user.id, today]
-    );
-    const upcomingDeadlines = await query(
-      `SELECT id, title, priority, status, due_date FROM tasks
-       WHERE user_id = ? AND due_date > ? AND due_date <= ? AND status <> 'completed'
-       ORDER BY due_date ASC, FIELD(priority, 'urgent', 'high', 'medium', 'low')
-       LIMIT 5`,
-      [req.user.id, today, throughDate]
-    );
+    const [candidateTodayTasks, overdueTasks, upcomingDeadlines, recentActivity] = await Promise.all([
+      query(
+        `SELECT * FROM tasks
+         WHERE user_id = ? AND (due_date = ? OR (due_date < ? AND status <> 'completed'))
+         ORDER BY status = 'completed' ASC, due_date ASC, FIELD(priority, 'urgent', 'high', 'medium', 'low'), id ASC
+         LIMIT 30`,
+        [req.user.id, today, today]
+      ),
+      query(
+        `SELECT id, title, priority, status, due_date, category, project_id, updated_at, created_at FROM tasks
+         WHERE user_id = ? AND due_date < ? AND status <> 'completed'
+         ORDER BY FIELD(priority, 'urgent', 'high', 'medium', 'low'), due_date ASC, id ASC
+         LIMIT 5`,
+        [req.user.id, today]
+      ),
+      query(
+        `SELECT id, title, priority, status, due_date FROM tasks
+         WHERE user_id = ? AND due_date > ? AND due_date <= ? AND status <> 'completed'
+         ORDER BY due_date ASC, FIELD(priority, 'urgent', 'high', 'medium', 'low'), id ASC
+         LIMIT 5`,
+        [req.user.id, today, throughDate]
+      ),
+      query(
+        `SELECT id, title, priority, status, due_date, created_at, updated_at, completed_at FROM tasks
+         WHERE user_id = ?
+         ORDER BY updated_at DESC, id DESC
+         LIMIT 5`,
+        [req.user.id]
+      ),
+    ]);
+    const rankedToday = rankTasks(candidateTodayTasks.map(publicTask), today).slice(0, 5);
 
     res.json({
       total: Number(counts.total),
@@ -272,9 +330,11 @@ router.get(
         total: Number(counts.today_total),
         completed: Number(counts.today_completed),
         remaining: Number(counts.today_remaining),
-        tasks: todayTasks.map(publicTask),
+        tasks: rankedToday,
       },
+      overdue_tasks: overdueTasks.map(publicTask),
       upcoming_deadlines: upcomingDeadlines.map(publicTask),
+      recent_activity: recentActivity.map(publicTask),
     });
   })
 );
@@ -307,7 +367,17 @@ router.post(
     } finally {
       connection.release();
     }
-    res.status(201).json({ task: await loadOwnedTask(req.user.id, taskId) });
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    const createdTask = await loadOwnedTask(req.user.id, taskId);
+    let rewards = null;
+    if (createdTask.status === 'completed') {
+      try {
+        rewards = await processTaskCompletionReward(req.user.id, req.user.timezone, createdTask);
+      } catch (err) {
+        console.warn('[rewards] task create reward skipped:', err.message);
+      }
+    }
+    res.status(201).json(rewards ? { task: createdTask, rewards } : { task: createdTask });
   })
 );
 
@@ -445,7 +515,18 @@ router.patch(
   validate(statusSchema),
   asyncHandler(async (req, res) => {
     const taskId = taskIdSchema.parse(req.params.id);
-    res.json({ task: await updateTask(req.user.id, taskId, req.body) });
+    const previous = await loadOwnedTask(req.user.id, taskId);
+    const task = await updateTask(req.user.id, taskId, req.body);
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    let rewards = null;
+    if (task.status === 'completed' && previous.status !== 'completed') {
+      try {
+        rewards = await processTaskCompletionReward(req.user.id, req.user.timezone, task);
+      } catch (err) {
+        console.warn('[rewards] task status reward skipped:', err.message);
+      }
+    }
+    res.json(rewards ? { task, rewards } : { task });
   })
 );
 
@@ -454,7 +535,18 @@ router.patch(
   validate(updateTaskSchema),
   asyncHandler(async (req, res) => {
     const taskId = taskIdSchema.parse(req.params.id);
-    res.json({ task: await updateTask(req.user.id, taskId, req.body) });
+    const previous = await loadOwnedTask(req.user.id, taskId);
+    const task = await updateTask(req.user.id, taskId, req.body);
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    let rewards = null;
+    if (task.status === 'completed' && previous.status !== 'completed') {
+      try {
+        rewards = await processTaskCompletionReward(req.user.id, req.user.timezone, task);
+      } catch (err) {
+        console.warn('[rewards] task update reward skipped:', err.message);
+      }
+    }
+    res.json(rewards ? { task, rewards } : { task });
   })
 );
 
@@ -481,6 +573,7 @@ router.delete(
     } finally {
       connection.release();
     }
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(204).end();
   })
 );

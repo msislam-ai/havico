@@ -30,12 +30,12 @@ import Modal, { ConfirmDialog } from '../components/ui/Modal';
 import Skeleton from '../components/ui/Skeleton';
 import SegmentedTabs from '../components/ui/SegmentedTabs';
 import HintBanner from '../components/ui/HintBanner';
+import AdvancedOptions from '../components/ui/AdvancedOptions';
+import EventFormModal, { initialEventValues } from '../components/calendar/EventFormModal';
 import './Calendar.css';
 
 const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const EVENT_CATEGORIES = ['birthday', 'meeting', 'university', 'personal', 'deadline', 'appointment', 'other'];
 const ROUTINE_CATEGORIES = ['study', 'university', 'work', 'exercise', 'personal', 'sleep', 'other'];
-const RECURRENCES = ['none', 'daily', 'weekly', 'monthly', 'yearly'];
 const REMINDERS = [
   { value: '', label: 'No reminder' },
   { value: '0', label: 'At start time' },
@@ -62,27 +62,7 @@ function timeLabel(value, timeZone) {
   return formatTime(value, { timeZone });
 }
 
-function initialEvent(date) {
-  return {
-    title: '',
-    description: '',
-    category: 'personal',
-    location: '',
-    color: '#6366f1',
-    start_date: date,
-    start_time: '09:00',
-    end_date: date,
-    end_time: '10:00',
-    all_day: false,
-    recurrence: 'none',
-    recurrence_interval: 1,
-    recurrence_days: [weekdayOf(date)],
-    recurrence_until: '',
-    remind_before_min: '',
-    scope: 'series',
-    occurrence_date: '',
-  };
-}
+const initialEvent = initialEventValues;
 
 function initialRoutine(date) {
   return {
@@ -125,30 +105,6 @@ function viewLabel(date, view, timeZone) {
     return `${dateLabel(from, { month: 'short', day: 'numeric' }, timeZone)} – ${dateLabel(to, { day: 'numeric', year: 'numeric' }, timeZone)}`;
   }
   return `${dateLabel(from, { month: 'short', day: 'numeric', year: 'numeric' }, timeZone)} – ${dateLabel(to, { month: 'short', day: 'numeric', year: 'numeric' }, timeZone)}`;
-}
-
-function eventPayload(form, allowConflicts = false) {
-  const occurrenceScope = form.scope === 'occurrence';
-  return {
-    title: form.title,
-    description: form.description.trim() || null,
-    category: form.category,
-    location: form.location.trim() || null,
-    color: form.color || null,
-    start_date: form.start_date,
-    start_time: form.start_time,
-    end_date: form.end_date,
-    end_time: form.end_time,
-    all_day: Boolean(form.all_day),
-    recurrence: form.recurrence,
-    recurrence_interval: Number(form.recurrence_interval),
-    recurrence_days: form.recurrence_days,
-    recurrence_until: occurrenceScope ? null : form.recurrence_until || null,
-    remind_before_min: form.remind_before_min === '' ? null : Number(form.remind_before_min),
-    scope: form.scope,
-    occurrence_date: occurrenceScope ? form.occurrence_date : undefined,
-    allow_conflicts: allowConflicts,
-  };
 }
 
 function routinePayload(form, allowConflicts = false) {
@@ -342,11 +298,9 @@ export default function Calendar() {
     }
   };
 
-  const saveEvent = async (allowConflicts = false) => {
-    if (!eventForm) return;
+  const saveEvent = async (payload) => {
     setSaving(true);
     try {
-      const payload = eventPayload(eventForm, allowConflicts);
       if (modal.editing) await api.patch(`/events/${modal.item.source_id}`, payload);
       else await api.post('/events', payload);
       toast.success(modal.editing ? 'Event updated.' : 'Event created.');
@@ -602,164 +556,114 @@ export default function Calendar() {
       </div>
 
       {modal?.kind === 'event' && eventForm && (
-        <Modal
+        <EventFormModal
           open
-          className="hv-calendar-modal"
-          title={modal.editing ? 'Edit event' : 'Create event'}
+          initialValues={eventForm}
+          editing={Boolean(modal.editing)}
+          saving={saving}
+          conflicts={conflicts}
+          timeZone={timeZone}
+          onClearConflicts={() => setConflicts([])}
           onClose={() => { setModal(null); setConflicts([]); }}
-          actions={
-            <>
-              {modal.editing && <Button variant="danger" icon={Trash2} onClick={deleteFromForm}>Delete</Button>}
-              <Button onClick={() => { setModal(null); setConflicts([]); }}>Cancel</Button>
-              <Button variant="primary" loading={saving} onClick={() => saveEvent()}>Save event</Button>
-            </>
-          }
-        >
-          <form className="hv-calendar-form" onSubmit={(event) => { event.preventDefault(); saveEvent(); }}>
-            <FormGrid>
-              <Field label="Title" value={eventForm.title} maxLength={200} required onChange={(event) => changeForm(setEventForm, 'title', event.target.value)} />
-              <Field label="Category" as="select" value={eventForm.category} onChange={(event) => changeForm(setEventForm, 'category', event.target.value)}>
-                {EVENT_CATEGORIES.map((category) => <option key={category} value={category}>{category[0].toUpperCase() + category.slice(1)}</option>)}
-              </Field>
-              <Field label="Start date" type="date" value={eventForm.start_date} required onChange={(event) => changeForm(setEventForm, 'start_date', event.target.value)} />
-              <Field label="End date" type="date" value={eventForm.end_date} required onChange={(event) => changeForm(setEventForm, 'end_date', event.target.value)} />
-              {!eventForm.all_day && (
-                <>
-                  <Field label="Start time" type="time" value={eventForm.start_time} required onChange={(event) => changeForm(setEventForm, 'start_time', event.target.value)} />
-                  <Field label="End time" type="time" value={eventForm.end_time} required onChange={(event) => changeForm(setEventForm, 'end_time', event.target.value)} />
-                </>
-              )}
-              <Field label="Location (optional)" value={eventForm.location || ''} maxLength={255} onChange={(event) => changeForm(setEventForm, 'location', event.target.value)} />
-              <Field label="Reminder" as="select" value={eventForm.remind_before_min ?? ''} onChange={(event) => changeForm(setEventForm, 'remind_before_min', event.target.value)}>
-                {REMINDERS.map((reminder) => <option key={reminder.value} value={reminder.value}>{reminder.label}</option>)}
-              </Field>
-              <Field label="Color" type="color" value={eventForm.color || '#6366f1'} onChange={(event) => changeForm(setEventForm, 'color', event.target.value)} />
-              <label className="hv-calendar-checkbox">
-                <input type="checkbox" checked={Boolean(eventForm.all_day)} onChange={(event) => changeForm(setEventForm, 'all_day', event.target.checked)} />
-                All-day event
-              </label>
-              <Field label="Description" as="textarea" className="full" value={eventForm.description || ''} maxLength={10000} onChange={(event) => changeForm(setEventForm, 'description', event.target.value)} />
-              <Field label="Repeat" as="select" value={eventForm.recurrence} disabled={modal.editing && eventForm.scope === 'occurrence'} onChange={(event) => changeForm(setEventForm, 'recurrence', event.target.value)}>
-                {RECURRENCES.map((recurrence) => <option key={recurrence} value={recurrence}>{recurrence === 'none' ? 'Does not repeat' : `Every ${recurrence}`}</option>)}
-              </Field>
-              {eventForm.recurrence !== 'none' && (
-                <>
-                  <Field label="Repeat every" type="number" min="1" max="366" value={eventForm.recurrence_interval} disabled={modal.editing && eventForm.scope === 'occurrence'} onChange={(event) => changeForm(setEventForm, 'recurrence_interval', event.target.value)} />
-                  <Field label="Repeat until (optional)" type="date" value={eventForm.recurrence_until || ''} disabled={modal.editing && eventForm.scope === 'occurrence'} onChange={(event) => changeForm(setEventForm, 'recurrence_until', event.target.value)} />
-                  {eventForm.recurrence === 'weekly' && (
-                    <div className="hv-calendar-weekdays full" role="group" aria-label="Repeat on weekdays">
-                      {WEEKDAY_SHORT.map((day, index) => (
-                        <label key={day}>
-                          <input
-                            type="checkbox"
-                            checked={eventForm.recurrence_days.includes(index)}
-                            disabled={modal.editing && eventForm.scope === 'occurrence'}
-                            onChange={() => toggleWeekday(setEventForm, 'recurrence_days', index)}
-                          />
-                          {day}
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                  {modal.editing && eventForm.recurrence !== 'none' && (
-                    <Field label="Apply changes to" as="select" value={eventForm.scope} onChange={(event) => {
-                      const scope = event.target.value;
-                      setEventForm((current) => ({
-                        ...current,
-                        ...(scope === 'series' ? current.seriesValues : current.occurrenceValues),
-                        scope,
-                      }));
-                    }}>
-                      <option value="occurrence">This occurrence only</option>
-                      <option value="series">Entire series</option>
-                    </Field>
-                  )}
-                </>
-              )}
-            </FormGrid>
-            {conflicts.length > 0 && (
-              <div className="hv-calendar-conflicts" role="alert">
-                <strong>This overlaps another scheduled item.</strong>
-                <ul>{conflicts.slice(0, 4).map((item) => <li key={`${item.occurrence_id}:${item.with_id}`}>{item.title} · {timeLabel(item.starts_at, timeZone)}</li>)}</ul>
-                <div>
-                  <Button size="sm" onClick={() => setConflicts([])}>Change event</Button>
-                  <Button size="sm" variant="primary" loading={saving} onClick={() => saveEvent(true)}>Save anyway</Button>
-                </div>
-              </div>
-            )}
-          </form>
-        </Modal>
+          onSave={saveEvent}
+          onDelete={modal.editing ? deleteFromForm : undefined}
+        />
       )}
 
-      {modal?.kind === 'routine' && routineForm && (
-        <Modal
-          open
-          className="hv-calendar-modal"
-          title={modal.editing ? 'Edit routine' : 'Create routine'}
-          onClose={() => { setModal(null); setConflicts([]); }}
-          actions={
-            <>
-              {modal.editing && <Button variant="danger" icon={Trash2} onClick={deleteFromForm}>Delete</Button>}
-              <Button onClick={() => { setModal(null); setConflicts([]); }}>Cancel</Button>
-              <Button variant="primary" loading={saving} onClick={() => saveRoutine()}>Save routine</Button>
-            </>
-          }
-        >
-          <form className="hv-calendar-form" onSubmit={(event) => { event.preventDefault(); saveRoutine(); }}>
-            <FormGrid>
-              <Field label="Title" value={routineForm.title} maxLength={200} required onChange={(event) => changeForm(setRoutineForm, 'title', event.target.value)} />
-              <Field label="Category" as="select" value={routineForm.category} onChange={(event) => changeForm(setRoutineForm, 'category', event.target.value)}>
-                {ROUTINE_CATEGORIES.map((category) => <option key={category} value={category}>{category[0].toUpperCase() + category.slice(1)}</option>)}
-              </Field>
-              <Field label="Start time" type="time" value={routineForm.start_time} required onChange={(event) => changeForm(setRoutineForm, 'start_time', event.target.value)} />
-              <Field label="End time" type="time" value={routineForm.end_time} required onChange={(event) => changeForm(setRoutineForm, 'end_time', event.target.value)} />
-              <Field label="Repeat" as="select" value={routineForm.recurrence_unit} onChange={(event) => changeForm(setRoutineForm, 'recurrence_unit', event.target.value)}>
-                <option value="none">One time</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </Field>
-              {routineForm.recurrence_unit === 'none' ? (
-                <Field label="Date" type="date" value={routineForm.date || ''} required onChange={(event) => changeForm(setRoutineForm, 'date', event.target.value)} />
-              ) : (
-                <>
+      {modal?.kind === 'routine' && routineForm && (() => {
+        const routineAdvCount = (
+          (routineForm.category && routineForm.category !== 'personal' ? 1 : 0)
+          + (Number(routineForm.recurrence_interval) > 1 ? 1 : 0)
+          + (routineForm.active_until ? 1 : 0)
+          + (routineForm.remind_before_min !== '' && routineForm.remind_before_min != null ? 1 : 0)
+          + ((routineForm.notes || '').trim() ? 1 : 0)
+        );
+        return (
+          <Modal
+            open
+            className="hv-calendar-modal"
+            title={modal.editing ? 'Edit routine' : 'Add routine'}
+            onClose={() => { setModal(null); setConflicts([]); }}
+            actions={
+              <>
+                {modal.editing && <Button variant="danger" icon={Trash2} onClick={deleteFromForm}>Delete</Button>}
+                <Button onClick={() => { setModal(null); setConflicts([]); }}>Cancel</Button>
+                <Button variant="primary" type="submit" form="hv-routine-form" loading={saving}>
+                  {modal.editing ? 'Save changes' : 'Create routine'}
+                </Button>
+              </>
+            }
+          >
+            <form id="hv-routine-form" className="hv-calendar-form" onSubmit={(event) => { event.preventDefault(); saveRoutine(); }}>
+              <FormGrid>
+                <Field
+                  className="full"
+                  label="Title"
+                  placeholder="e.g. Morning workout, Deep study"
+                  value={routineForm.title}
+                  maxLength={200}
+                  required
+                  onChange={(event) => changeForm(setRoutineForm, 'title', event.target.value)}
+                />
+                <Field label="Start time" type="time" value={routineForm.start_time} required onChange={(event) => changeForm(setRoutineForm, 'start_time', event.target.value)} />
+                <Field label="End time" type="time" value={routineForm.end_time} required onChange={(event) => changeForm(setRoutineForm, 'end_time', event.target.value)} />
+                <Field label="Repeat" as="select" value={routineForm.recurrence_unit} onChange={(event) => changeForm(setRoutineForm, 'recurrence_unit', event.target.value)}>
+                  <option value="none">One time</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
+                </Field>
+                {routineForm.recurrence_unit === 'none' ? (
+                  <Field label="Date" type="date" value={routineForm.date || ''} required onChange={(event) => changeForm(setRoutineForm, 'date', event.target.value)} />
+                ) : (
                   <Field label="Starts on" type="date" value={routineForm.active_from || ''} required onChange={(event) => changeForm(setRoutineForm, 'active_from', event.target.value)} />
-                  <Field label="Ends on (optional)" type="date" value={routineForm.active_until || ''} onChange={(event) => changeForm(setRoutineForm, 'active_until', event.target.value)} />
-                  <Field label="Repeat every" type="number" min="1" max="366" value={routineForm.recurrence_interval} onChange={(event) => changeForm(setRoutineForm, 'recurrence_interval', event.target.value)} />
-                </>
-              )}
-              <Field label="Reminder" as="select" value={routineForm.remind_before_min ?? ''} onChange={(event) => changeForm(setRoutineForm, 'remind_before_min', event.target.value)}>
-                {REMINDERS.map((reminder) => <option key={reminder.value} value={reminder.value}>{reminder.label}</option>)}
-              </Field>
-              {routineForm.recurrence_unit === 'weekly' && (
-                <div className="hv-calendar-weekdays full" role="group" aria-label="Routine weekdays">
-                  {WEEKDAY_SHORT.map((day, index) => (
-                    <label key={day}>
-                      <input
-                        type="checkbox"
-                        checked={routineForm.target_days.includes(index)}
-                        onChange={() => toggleWeekday(setRoutineForm, 'target_days', index)}
-                      />
-                      {day}
-                    </label>
-                  ))}
+                )}
+                {routineForm.recurrence_unit === 'weekly' && (
+                  <div className="hv-calendar-weekdays full" role="group" aria-label="Routine weekdays">
+                    {WEEKDAY_SHORT.map((day, index) => (
+                      <label key={day}>
+                        <input
+                          type="checkbox"
+                          checked={routineForm.target_days.includes(index)}
+                          onChange={() => toggleWeekday(setRoutineForm, 'target_days', index)}
+                        />
+                        {day}
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </FormGrid>
+              <AdvancedOptions defaultOpen={Boolean(modal.editing && routineAdvCount > 0)} summary={routineAdvCount > 0 ? `${routineAdvCount} set` : 'Category, interval, reminder, notes'}>
+                <FormGrid>
+                  <Field label="Category" as="select" value={routineForm.category} onChange={(event) => changeForm(setRoutineForm, 'category', event.target.value)}>
+                    {ROUTINE_CATEGORIES.map((category) => <option key={category} value={category}>{category[0].toUpperCase() + category.slice(1)}</option>)}
+                  </Field>
+                  <Field label="Reminder" as="select" value={routineForm.remind_before_min ?? ''} onChange={(event) => changeForm(setRoutineForm, 'remind_before_min', event.target.value)}>
+                    {REMINDERS.map((reminder) => <option key={reminder.value} value={reminder.value}>{reminder.label}</option>)}
+                  </Field>
+                  {routineForm.recurrence_unit !== 'none' && (
+                    <>
+                      <Field label="Ends on" type="date" value={routineForm.active_until || ''} onChange={(event) => changeForm(setRoutineForm, 'active_until', event.target.value)} />
+                      <Field label="Repeat every" type="number" min="1" max="366" value={routineForm.recurrence_interval} onChange={(event) => changeForm(setRoutineForm, 'recurrence_interval', event.target.value)} />
+                    </>
+                  )}
+                  <Field label="Notes" as="textarea" className="full" placeholder="Optional routine details" rows={2} value={routineForm.notes || ''} maxLength={500} onChange={(event) => changeForm(setRoutineForm, 'notes', event.target.value)} />
+                </FormGrid>
+              </AdvancedOptions>
+              {conflicts.length > 0 && (
+                <div className="hv-calendar-conflicts" role="alert">
+                  <strong>This overlaps another scheduled item.</strong>
+                  <ul>{conflicts.slice(0, 4).map((item) => <li key={`${item.occurrence_id}:${item.with_id}`}>{item.title} · {timeLabel(item.starts_at, timeZone)}</li>)}</ul>
+                  <div>
+                    <Button size="sm" type="button" onClick={() => setConflicts([])}>Change routine</Button>
+                    <Button size="sm" variant="primary" type="button" loading={saving} onClick={() => saveRoutine(true)}>Save anyway</Button>
+                  </div>
                 </div>
               )}
-              <Field label="Notes (optional)" as="textarea" className="full" value={routineForm.notes || ''} maxLength={500} onChange={(event) => changeForm(setRoutineForm, 'notes', event.target.value)} />
-            </FormGrid>
-            {conflicts.length > 0 && (
-              <div className="hv-calendar-conflicts" role="alert">
-                <strong>This overlaps another scheduled item.</strong>
-                <ul>{conflicts.slice(0, 4).map((item) => <li key={`${item.occurrence_id}:${item.with_id}`}>{item.title} · {timeLabel(item.starts_at, timeZone)}</li>)}</ul>
-                <div>
-                  <Button size="sm" onClick={() => setConflicts([])}>Change routine</Button>
-                  <Button size="sm" variant="primary" loading={saving} onClick={() => saveRoutine(true)}>Save anyway</Button>
-                </div>
-              </div>
-            )}
-          </form>
-        </Modal>
-      )}
+            </form>
+          </Modal>
+        );
+      })()}
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, Flame, Plus } from 'lucide-react';
-import { api, subscribeDataChange } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import Section from '../ui/Section';
 import { ListRow, ListRows } from '../ui/ListRow';
@@ -11,6 +11,7 @@ import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
 import HabitFormModal from './HabitFormModal';
 import { HABIT_ICONS } from '../../utils/habitOptions';
+import { notifyRewards } from '../../utils/rewardToast';
 
 export default function HabitsWidget() {
   const toast = useToast();
@@ -19,27 +20,41 @@ export default function HabitsWidget() {
   const [busyId, setBusyId] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
-      setToday(await api.get('/habits/today'));
+      const next = await api.get('/habits/today');
+      if (requestId !== requestIdRef.current) return;
+      setToday(next);
+      setError(null);
     } catch (err) {
-      setError(err);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(err);
     }
   }, []);
 
   useEffect(() => {
     load();
-    return subscribeDataChange(['/habits'], load);
+    const stopData = subscribeDataChange(['/habits', '/dashboard', '/users/me/preferences', '/users/me'], () => load({ silent: true }));
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const toggle = async (habit) => {
     setBusyId(habit.id);
     try {
-      if (habit.completed) await api.delete(`/habits/${habit.id}/check-ins/${today.date}`);
-      else await api.post(`/habits/${habit.id}/check-ins`, { date: today.date });
-      await load();
+      if (habit.completed) {
+        await api.delete(`/habits/${habit.id}/check-ins/${today.date}`);
+      } else {
+        const res = await api.post(`/habits/${habit.id}/check-ins`, { date: today.date });
+        notifyRewards(toast, res?.rewards);
+      }
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -53,7 +68,6 @@ export default function HabitsWidget() {
       await api.post('/habits', data);
       setFormOpen(false);
       toast.success('Habit created.');
-      await load();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -79,7 +93,7 @@ export default function HabitsWidget() {
             icon={AlertTriangle}
             title="Couldn't load habits"
             text={error.message}
-            action={<Button variant="primary" size="sm" onClick={load}>Try again</Button>}
+            action={<Button variant="primary" size="sm" onClick={() => load()}>Try again</Button>}
           />
         ) : !today ? (
           <div className="hv-w-skeleton" aria-busy="true">
@@ -121,7 +135,11 @@ export default function HabitsWidget() {
                         </span>
                       }
                       meta={
-                        habit.stats.current_streak > 0 ? (
+                        !habit.completed && (habit.missed_yesterday || habit.missed_last_scheduled) ? (
+                          <span className="hv-w-overdue hv-w-meta">Missed</span>
+                        ) : !habit.completed && habit.at_risk ? (
+                          <span className="hv-w-overdue hv-w-meta">At risk</span>
+                        ) : habit.stats.current_streak > 0 ? (
                           <span
                             className="hv-habit-streak"
                             title={`${habit.stats.current_streak} ${habit.frequency === 'weekly' ? 'week' : 'day'} streak`}
@@ -146,7 +164,11 @@ export default function HabitsWidget() {
               />
             )}
             <div className="hv-w-footer">
-              <span className="hv-w-meta">{today.completion_percentage}% today</span>
+              <span className={today.missed_count > 0 ? 'hv-w-overdue hv-w-meta' : 'hv-w-meta'}>
+                {today.missed_count > 0
+                  ? `${today.missed_count} missed · ${today.completion_percentage}% today`
+                  : `${today.completion_percentage}% today`}
+              </span>
               <Link to="/habits" className="hv-w-link">
                 All habits <ArrowRight size={14} aria-hidden />
               </Link>

@@ -29,6 +29,7 @@ const Notifications = lazy(() => import('./pages/Notifications'));
 const SmartPlanner = lazy(() => import('./pages/SmartPlanner'));
 const Productivity = lazy(() => import('./pages/Productivity'));
 const DailyReview = lazy(() => import('./pages/DailyReview'));
+const Achievements = lazy(() => import('./pages/Achievements'));
 
 export default function App() {
   return (
@@ -68,6 +69,14 @@ export default function App() {
             element={
               <Suspense fallback={<div aria-busy="true"><Skeleton height={420} /></div>}>
                 <Productivity />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/achievements"
+            element={
+              <Suspense fallback={<div aria-busy="true"><Skeleton height={420} /></div>}>
+                <Achievements />
               </Suspense>
             }
           />

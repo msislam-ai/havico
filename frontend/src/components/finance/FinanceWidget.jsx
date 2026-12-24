@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDownLeft, ArrowRight, ArrowUpRight, Plus, Wallet } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { formatMoney, currentMonth } from '../../utils/finance';
 import { ListRow, ListRows } from '../ui/ListRow';
 import Button from '../ui/Button';
@@ -20,23 +20,37 @@ export default function FinanceWidget() {
   const [error, setError] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
       const [summaryData, categoryData] = await Promise.all([
         api.get(`/finance/summary?month=${currentMonth()}`),
         api.get('/finance/categories'),
       ]);
+      if (requestId !== requestIdRef.current) return;
       setSummary(summaryData);
       setCategories(categoryData.categories);
+      setError(null);
     } catch (err) {
-      setError(err);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(err);
     }
   }, []);
 
   useEffect(() => {
     load();
+    const stopData = subscribeDataChange(
+      ['/finance', '/users/me/preferences', '/users/me'],
+      () => load({ silent: true })
+    );
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const save = async (data) => {
@@ -45,7 +59,6 @@ export default function FinanceWidget() {
       await api.post('/finance/transactions', data);
       toast.success('Transaction saved.');
       setFormOpen(false);
-      await load();
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -83,7 +96,7 @@ export default function FinanceWidget() {
             icon={Wallet}
             title="Couldn't load finance"
             text={error.message}
-            action={<Button size="sm" onClick={load}>Try again</Button>}
+            action={<Button size="sm" onClick={() => load()}>Try again</Button>}
           />
         ) : !summary ? (
           <div className="hv-w-skeleton" aria-busy="true">

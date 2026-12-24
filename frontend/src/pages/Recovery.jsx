@@ -20,6 +20,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { formatTaskDate } from '../utils/taskDates';
+import { notifyRewards } from '../utils/rewardToast';
 import { Card, CardBody } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
@@ -166,8 +167,8 @@ export default function Recovery() {
   const performAction = async (action, successMessage) => {
     setBusy(true);
     try {
-      await action();
-      toast.success(successMessage);
+      const res = await action();
+      notifyRewards(toast, res?.rewards, successMessage);
       setConfirmation(null);
       await refresh();
     } catch (err) {

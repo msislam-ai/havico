@@ -28,6 +28,8 @@ import examsRouter from './routes/exams.js';
 import notesRouter from './routes/notes.js';
 import plannerRouter from './routes/planner.js';
 import dailyReviewsRouter from './routes/dailyReviews.js';
+import dashboardRouter from './routes/dashboard.js';
+import rewardsRouter from './routes/rewards.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
@@ -124,6 +126,16 @@ export function createApp() {
     '/api/productivity',
     rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: true, legacyHeaders: false }),
     productivityRouter
+  );
+  app.use(
+    '/api/dashboard',
+    rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }),
+    dashboardRouter
+  );
+  app.use(
+    '/api/rewards',
+    rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }),
+    rewardsRouter
   );
   app.use(
     '/api/search',

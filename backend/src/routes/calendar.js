@@ -32,45 +32,62 @@ router.get(
   })
 );
 
+const PRIORITY_ORDER = { urgent: 0, high: 1, medium: 2, low: 3 };
+
 router.get(
   '/today',
   asyncHandler(async (req, res) => {
     const today = localDateInZone(new Date(), req.user.timezone);
-    const throughDate = addLocalDays(today, 7);
+    const throughDate = addLocalDays(today, 30);
+    const deadlineThroughDate = addLocalDays(today, 14);
     const now = Date.now();
     const todayBounds = localDateRangeUtc(today, today, req.user.timezone);
-    const items = await getCalendarItems(req.user.id, req.user.timezone, today, throughDate);
+    const [items, completedTodayTasks, overdueTaskRows] = await Promise.all([
+      getCalendarItems(req.user.id, req.user.timezone, today, throughDate),
+      query(
+        `SELECT id, title, description, priority, completed_at
+         FROM tasks
+         WHERE user_id = ? AND status = 'completed' AND completed_at >= ? AND completed_at < ?`,
+        [req.user.id, todayBounds.start, todayBounds.end]
+      ),
+      query(
+        `SELECT id, title, description, priority, due_date, status
+         FROM tasks
+         WHERE user_id = ? AND due_date < ? AND status <> 'completed'
+         ORDER BY FIELD(priority, 'urgent', 'high', 'medium', 'low'), due_date ASC, id ASC
+         LIMIT 5`,
+        [req.user.id, today]
+      ),
+    ]);
     const todayItems = items.filter((item) =>
-      Date.parse(item.starts_at) < Date.parse(todayBounds.end)
+      item.status !== 'cancelled'
+      && Date.parse(item.starts_at) < Date.parse(todayBounds.end)
       && Date.parse(item.ends_at) > Date.parse(todayBounds.start)
     );
     const upcomingDeadlines = items
       .filter((item) =>
         ['task', 'exam'].includes(item.kind)
         && item.occurrence_date >= today
+        && item.occurrence_date <= deadlineThroughDate
         && !(item.kind === 'task' && item.status === 'completed')
         && !(item.kind === 'exam' && item.completed)
       )
-      .slice(0, 5);
-    const nextEvent = items.find((item) =>
-      ['event', 'routine'].includes(item.kind)
-      && item.status !== 'skipped'
-      && Date.parse(item.starts_at) >= now
-    ) || null;
-    const upcomingEvents = items
-      .filter((item) =>
-        ['event', 'routine'].includes(item.kind)
-        && item.status !== 'skipped'
-        && Date.parse(item.starts_at) >= now
+      .sort((a, b) =>
+        a.occurrence_date.localeCompare(b.occurrence_date)
+        || (PRIORITY_ORDER[a.priority] ?? 2) - (PRIORITY_ORDER[b.priority] ?? 2)
+        || Number(a.source_id || 0) - Number(b.source_id || 0)
       )
       .slice(0, 5);
-    const completedActivities = todayItems.filter((item) => item.kind === 'routine' && item.status === 'completed');
-    const completedTodayTasks = await query(
-      `SELECT id, title, description, priority, completed_at
-       FROM tasks
-       WHERE user_id = ? AND status = 'completed' AND completed_at >= ? AND completed_at < ?`,
-      [req.user.id, todayBounds.start, todayBounds.end]
+    const upcomingPool = items.filter((item) =>
+      ['event', 'routine'].includes(item.kind)
+      && item.status !== 'skipped'
+      && item.status !== 'cancelled'
+      && item.status !== 'completed'
+      && Date.parse(item.starts_at) >= now
     );
+    const nextEvent = upcomingPool[0] || null;
+    const upcomingEvents = upcomingPool.slice(0, 5);
+    const completedActivities = todayItems.filter((item) => item.kind === 'routine' && item.status === 'completed');
     for (const task of completedTodayTasks) {
       const completedAt = new Date(sqlUtcToEpoch(task.completed_at)).toISOString();
       completedActivities.push({
@@ -91,6 +108,17 @@ router.get(
         read_only: true,
       });
     }
+    const overdueDeadlines = overdueTaskRows.map((task) => ({
+      id: `task:${task.id}`,
+      kind: 'task',
+      source_id: String(task.id),
+      occurrence_date: task.due_date,
+      title: task.title,
+      description: task.description,
+      priority: task.priority,
+      status: task.status === 'todo' ? 'pending' : task.status,
+      overdue: true,
+    }));
     res.json({
       date: today,
       today_items: todayItems,
@@ -98,6 +126,7 @@ router.get(
       next_event: nextEvent,
       upcoming_events: upcomingEvents,
       upcoming_deadlines: upcomingDeadlines,
+      overdue_deadlines: overdueDeadlines,
     });
   })
 );

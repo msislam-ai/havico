@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from './AuthContext';
+import { useToast } from './ToastContext';
 import { api } from '../services/api';
 import { formatCountdown, timerFromServer, timerRemaining } from '../utils/focusTimer';
+import { notifyRewards } from '../utils/rewardToast';
 
 const FocusTimerContext = createContext(null);
 const STORAGE_PREFIX = 'havico:focus-timer:';
@@ -36,6 +38,7 @@ function saveSnapshot(key, timer) {
 
 export function FocusTimerProvider({ children }) {
   const { authReady, profile } = useAuth();
+  const toast = useToast();
   const userId = profile?.user?.id;
   const storageKey = userId ? `${STORAGE_PREFIX}${userId}` : null;
   const [timer, setTimer] = useState(null);
@@ -168,7 +171,7 @@ export function FocusTimerProvider({ children }) {
     } finally {
       setAction(null);
     }
-  }, [refreshActive]);
+  }, [refreshActive, storageKey]);
 
   const changeTimerState = useCallback(async (operation) => {
     setAction(operation);
@@ -190,19 +193,20 @@ export function FocusTimerProvider({ children }) {
     } finally {
       setAction(null);
     }
-  }, []);
+  }, [storageKey]);
 
   const completeTimer = useCallback(async () => {
     if (!timer || completionInFlight.current) return null;
     completionInFlight.current = true;
     setAction('complete');
     try {
-      const { session } = await api.post('/focus-sessions/active/complete', {});
+      const { session, rewards } = await api.post('/focus-sessions/active/complete', {});
       loadedKey.current = storageKey;
       setLastFinished(session);
       setTimer(null);
       completionKey.current = null;
       setError(null);
+      notifyRewards(toast, rewards);
       return session;
     } catch (err) {
       setError(err);
@@ -211,7 +215,7 @@ export function FocusTimerProvider({ children }) {
       completionInFlight.current = false;
       setAction(null);
     }
-  }, [timer]);
+  }, [storageKey, timer, toast]);
 
   const cancelTimer = useCallback(async () => {
     if (!timer || completionInFlight.current) return null;
@@ -232,7 +236,7 @@ export function FocusTimerProvider({ children }) {
       completionInFlight.current = false;
       setAction(null);
     }
-  }, [timer]);
+  }, [storageKey, timer]);
 
   const remaining = timerRemaining(timer, now);
   useEffect(() => {

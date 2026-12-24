@@ -3,7 +3,7 @@ import { Bell, CheckCheck, ExternalLink } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { listenForForegroundPush } from '../../services/pushNotifications';
 import Dropdown from '../ui/Dropdown';
 
@@ -19,10 +19,14 @@ export default function NotificationBell() {
   const [error, setError] = useState('');
   const previousIds = useRef(new Set());
   const initialized = useRef(false);
+  const requestIdRef = useRef(0);
+  const userId = profile?.user?.id;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
     try {
       const next = await api.get('/notifications?limit=10');
+      if (requestId !== requestIdRef.current) return;
       const unread = next.notifications.filter((item) => !item.read_at);
       if (initialized.current) {
         const newUnread = unread.filter((item) => !previousIds.current.has(item.id));
@@ -33,15 +37,26 @@ export default function NotificationBell() {
       setData(next);
       setError('');
     } catch (err) {
-      setError(err.message);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(err.message);
     }
   }, [toast]);
 
   useEffect(() => {
+    previousIds.current.clear();
+    initialized.current = false;
+    setData({ notifications: [], unread_count: 0 });
+    setError('');
     load();
-    const timer = window.setInterval(load, 30_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    const timer = window.setInterval(() => load({ silent: true }), 30_000);
+    const stopData = subscribeDataChange(['/notifications', '/events', '/schedules'], () => load({ silent: true }));
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      window.clearInterval(timer);
+      stopData();
+      stopFocus();
+    };
+  }, [userId, load]);
 
   useEffect(() => {
     let active = true;

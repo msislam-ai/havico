@@ -210,11 +210,18 @@ export default function SavingsGoals() {
         open={goalModal}
         title={editingGoal ? 'Edit savings goal' : 'Create savings goal'}
         onClose={() => setGoalModal(false)}
-        actions={<><Button onClick={() => setGoalModal(false)}>Cancel</Button><Button variant="primary" loading={busy} onClick={() => document.getElementById('hv-savings-goal-form')?.requestSubmit()}>{editingGoal ? 'Save changes' : 'Create goal'}</Button></>}
+        actions={
+          <>
+            <Button onClick={() => setGoalModal(false)} disabled={busy}>Cancel</Button>
+            <Button variant="primary" type="submit" form="hv-savings-goal-form" loading={busy}>
+              {editingGoal ? 'Save changes' : 'Create goal'}
+            </Button>
+          </>
+        }
       >
         <form id="hv-savings-goal-form" className="hv-savings__form" onSubmit={saveGoal}>
-          <Field label="Goal name" required maxLength={160} value={goalForm.name} onChange={(event) => setGoalForm({ ...goalForm, name: event.target.value })} />
-          <Field label="Target amount" type="number" min="0.01" step="0.01" required value={goalForm.target_amount} onChange={(event) => setGoalForm({ ...goalForm, target_amount: event.target.value })} />
+          <Field label="Goal name" placeholder="e.g. Emergency fund, New laptop" required maxLength={160} value={goalForm.name} onChange={(event) => setGoalForm({ ...goalForm, name: event.target.value })} />
+          <Field label="Target amount" placeholder="0.00" type="number" min="0.01" step="0.01" required value={goalForm.target_amount} onChange={(event) => setGoalForm({ ...goalForm, target_amount: event.target.value })} />
           <Field label="Currency" as="select" value={goalForm.currency} disabled={Boolean(editingGoal && Number(editingGoal.contribution_count) > 0)} onChange={(event) => setGoalForm({ ...goalForm, currency: event.target.value })}>
             {CURRENCIES.map((currency) => <option key={currency} value={currency}>{currency}</option>)}
           </Field>
@@ -226,13 +233,20 @@ export default function SavingsGoals() {
         open={contributionModal}
         title={editingContribution ? 'Edit contribution' : 'Add contribution'}
         onClose={() => setContributionModal(false)}
-        actions={<><Button onClick={() => setContributionModal(false)}>Cancel</Button><Button variant="primary" loading={busy} onClick={() => document.getElementById('hv-savings-contribution-form')?.requestSubmit()}>{editingContribution ? 'Save changes' : 'Record contribution'}</Button></>}
+        actions={
+          <>
+            <Button onClick={() => setContributionModal(false)} disabled={busy}>Cancel</Button>
+            <Button variant="primary" type="submit" form="hv-savings-contribution-form" loading={busy}>
+              {editingContribution ? 'Save changes' : 'Record contribution'}
+            </Button>
+          </>
+        }
       >
         <form id="hv-savings-contribution-form" className="hv-savings__form" onSubmit={saveContribution}>
           <p className="hv-muted">For {contributionGoal?.name}. This records a savings transfer, not an additional expense.</p>
-          <Field label="Amount" type="number" min="0.01" step="0.01" required value={contributionForm.amount} onChange={(event) => setContributionForm({ ...contributionForm, amount: event.target.value })} />
+          <Field label="Amount" placeholder="0.00" type="number" min="0.01" step="0.01" required value={contributionForm.amount} onChange={(event) => setContributionForm({ ...contributionForm, amount: event.target.value })} />
           <Field label="Date" type="date" required value={contributionForm.txn_date} onChange={(event) => setContributionForm({ ...contributionForm, txn_date: event.target.value })} />
-          <Field label="Description (optional)" maxLength={300} value={contributionForm.description} onChange={(event) => setContributionForm({ ...contributionForm, description: event.target.value })} />
+          <Field label="Description (optional)" placeholder="e.g. Monthly deposit" maxLength={300} value={contributionForm.description} onChange={(event) => setContributionForm({ ...contributionForm, description: event.target.value })} />
         </form>
       </Modal>
 

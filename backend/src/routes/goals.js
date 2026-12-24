@@ -6,6 +6,8 @@ import { validate } from '../middleware/validate.js';
 import { addDays, localDateInZone } from '../services/habits.js';
 import { calculateGoalProgress, goalSelect, loadOwnedGoal, loadOwnedGoalMilestone } from '../services/goals.js';
 import { asyncHandler, conflict, notFound } from '../utils/errors.js';
+import { recordUserActivitySnapshot } from '../services/dashboardHistory.js';
+import { processGoalCompletionReward, processGoalMilestoneReward } from '../services/rewards.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -136,8 +138,20 @@ router.get(
       recentlyCompleted,
       [summary],
     ] = await Promise.all([
-      listGoals(req.user.id, "g.status = 'active' AND g.archived_at IS NULL", [], 'g.deadline IS NULL ASC, g.deadline ASC', 5),
-      listGoals(req.user.id, "g.status = 'active' AND g.archived_at IS NULL AND g.deadline < ?", [today], 'g.deadline ASC', 5),
+      listGoals(
+        req.user.id,
+        "g.status = 'active' AND g.archived_at IS NULL",
+        [today],
+        "CASE WHEN g.deadline IS NOT NULL AND g.deadline < ? THEN 0 ELSE 1 END ASC, FIELD(g.priority, 'urgent', 'high', 'medium', 'low'), g.deadline IS NULL ASC, g.deadline ASC, g.id ASC",
+        5
+      ),
+      listGoals(
+        req.user.id,
+        "g.status = 'active' AND g.archived_at IS NULL AND g.deadline < ?",
+        [today],
+        "FIELD(g.priority, 'urgent', 'high', 'medium', 'low'), g.deadline ASC, g.id ASC",
+        5
+      ),
       query(
         `SELECT gm.id, gm.goal_id, g.title AS goal_title, gm.title, gm.due_date
          FROM goal_milestones gm
@@ -228,6 +242,7 @@ router.post(
         data.unit, data.status,
       ]
     );
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(201).json({ goal: await loadOwnedGoal(req.user.id, String(result.insertId)) });
   })
 );
@@ -284,6 +299,7 @@ router.patch(
     if (updatedGoal.archived_at || updatedGoal.status === 'completed') {
       throw conflict('Completed or archived goals cannot be edited');
     }
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.json({ goal: updatedGoal });
   })
 );
@@ -309,6 +325,7 @@ router.patch(
     if (updatedGoal.archived_at || updatedGoal.status === 'completed') {
       throw conflict('Completed or archived goals cannot be updated');
     }
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.json({ goal: updatedGoal });
   })
 );
@@ -330,7 +347,17 @@ router.patch(
        WHERE id = ? AND user_id = ? AND archived_at IS NULL`,
       [req.body.status, req.body.status, goalId, req.user.id]
     );
-    res.json({ goal: await loadOwnedGoal(req.user.id, goalId) });
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    const updatedGoal = await loadOwnedGoal(req.user.id, goalId);
+    let rewards = null;
+    if (updatedGoal.status === 'completed' && goal.status !== 'completed') {
+      try {
+        rewards = await processGoalCompletionReward(req.user.id, req.user.timezone, updatedGoal);
+      } catch (err) {
+        console.warn('[rewards] goal completion reward skipped:', err.message);
+      }
+    }
+    res.json(rewards ? { goal: updatedGoal, rewards } : { goal: updatedGoal });
   })
 );
 
@@ -374,6 +401,7 @@ router.delete(
       [goalId, req.user.id]
     );
     if (!result.affectedRows) throw notFound('Goal not found');
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(204).end();
   })
 );
@@ -417,9 +445,18 @@ router.patch(
        WHERE id = ? AND goal_id = ? AND user_id = ?`,
       [...values, milestoneId, goalId, req.user.id]
     );
-    res.json({
-      milestone: await loadOwnedGoalMilestone(req.user.id, goalId, milestoneId),
-    });
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+    const updatedMilestone = await loadOwnedGoalMilestone(req.user.id, goalId, milestoneId);
+    let rewards = null;
+    if (updatedMilestone.completed && !current.completed) {
+      try {
+        const goal = await loadOwnedGoal(req.user.id, goalId);
+        rewards = await processGoalMilestoneReward(req.user.id, req.user.timezone, goal, updatedMilestone);
+      } catch (err) {
+        console.warn('[rewards] goal milestone reward skipped:', err.message);
+      }
+    }
+    res.json(rewards ? { milestone: updatedMilestone, rewards } : { milestone: updatedMilestone });
   })
 );
 

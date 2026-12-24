@@ -5,6 +5,7 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { formatTaskDate } from '../utils/taskDates';
 import { formatDateTime } from '../utils/dateTime';
+import { notifyRewards } from '../utils/rewardToast';
 import { useAuth } from '../context/AuthContext';
 import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
@@ -152,8 +153,8 @@ export default function ProjectDetail() {
   const run = async (action, successMessage) => {
     setSaving(true);
     try {
-      await action();
-      toast.success(successMessage);
+      const res = await action();
+      notifyRewards(toast, res?.rewards, successMessage);
       await load();
       return true;
     } catch (actionError) {

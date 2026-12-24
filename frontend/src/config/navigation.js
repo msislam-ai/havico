@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Target,
   Timer,
+  Trophy,
   User,
   Wallet,
 } from 'lucide-react';
@@ -62,6 +63,7 @@ export const NAV_SECTIONS = [
     label: 'Reflect',
     items: [
       { to: '/productivity', label: 'Analytics', shortLabel: 'Analytics', icon: BarChart3, enabled: true },
+      { to: '/achievements', label: 'Achievements', shortLabel: 'Awards', icon: Trophy, enabled: true },
       { to: '/daily-review', label: 'Daily Review', shortLabel: 'Review', icon: ClipboardCheck, enabled: true },
     ],
   },
@@ -100,6 +102,7 @@ export const PAGE_TITLES = {
   '/exams/:id': 'Exam Details',
   '/notes': 'Notes & Knowledge',
   '/notifications': 'Notification Center',
+  '/achievements': 'Achievements',
   '/profile': 'Profile',
   '/settings': 'Settings',
 };

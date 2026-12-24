@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Check, ShieldCheck } from 'lucide-react';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import Section from '../ui/Section';
 import { ListRow, ListRows } from '../ui/ListRow';
@@ -9,32 +9,44 @@ import { ProgressBar } from '../ui/Progress';
 import Button from '../ui/Button';
 import EmptyState from '../ui/EmptyState';
 import Skeleton from '../ui/Skeleton';
+import { notifyRewards } from '../../utils/rewardToast';
 
 export default function RecoveryWidget() {
   const toast = useToast();
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState(null);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
-      setData(await api.get('/recovery/dashboard'));
+      const next = await api.get('/recovery/dashboard');
+      if (requestId !== requestIdRef.current) return;
+      setData(next);
+      setError(null);
     } catch (err) {
-      setError(err);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(err);
     }
   }, []);
 
   useEffect(() => {
     load();
+    const stopData = subscribeDataChange(['/recovery', '/users/me'], () => load({ silent: true }));
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const checkIn = async (challenge) => {
     setBusyId(challenge.id);
     try {
-      await api.post(`/recovery/${challenge.id}/check-ins`, {});
-      toast.success('Progress recorded.');
-      await load();
+      const res = await api.post(`/recovery/${challenge.id}/check-ins`, {});
+      notifyRewards(toast, res?.rewards, 'Progress recorded.');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -59,7 +71,7 @@ export default function RecoveryWidget() {
           icon={AlertTriangle}
           title="Couldn't load challenges"
           text={error.message}
-          action={<Button variant="primary" size="sm" onClick={load}>Try again</Button>}
+          action={<Button variant="primary" size="sm" onClick={() => load()}>Try again</Button>}
         />
       ) : !data ? (
         <div className="hv-w-skeleton" aria-busy="true">

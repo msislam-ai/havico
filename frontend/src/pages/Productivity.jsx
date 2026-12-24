@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Target, TrendingUp } from 'lucide-react';
-import { api } from '../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../services/api';
 import Button from '../components/ui/Button';
 import EmptyState from '../components/ui/EmptyState';
 import Field from '../components/ui/Field';
@@ -40,20 +40,37 @@ export default function Productivity() {
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setLoading(true);
     try {
-      setReport(await api.get(`/productivity?period=${period}&date=${date}`));
+      const next = await api.get(`/productivity?period=${period}&date=${date}`);
+      if (requestId !== requestIdRef.current) return;
+      setReport(next);
       setError(null);
     } catch (loadError) {
-      setError(loadError);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(loadError);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current && !silent) setLoading(false);
     }
   }, [period, date]);
 
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    const stopData = subscribeDataChange(
+      ['/tasks', '/habits', '/focus-sessions', '/study', '/projects', '/goals', '/users/me/preferences'],
+      () => load({ silent: true })
+    );
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
+  }, [load]);
 
   const daily = report?.daily || [];
   const maxFocus = useMemo(() => Math.max(1, ...daily.map((row) => Number(row.focus_actual_seconds) || 0)), [daily]);

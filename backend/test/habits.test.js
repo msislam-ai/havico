@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  calculateHabitMissedInfo,
   calculateHabitStats,
   dayCountInMonth,
   isHabitScheduled,
   isDateString,
   localDateInZone,
+  rankTodayHabits,
   weekStart,
 } from '../src/services/habits.js';
 
@@ -59,4 +61,39 @@ test('tracking dates follow the authenticated timezone around local midnight', (
   const instant = new Date('2026-12-21T18:30:00.000Z');
   assert.equal(localDateInZone(instant, 'Asia/Dhaka'), '2026-12-22');
   assert.equal(localDateInZone(instant, 'America/Los_Angeles'), '2026-12-21');
+});
+
+test('missed habit detection and ranking put missed and older habits ahead of brand new habits', () => {
+  const today = '2026-12-24';
+  const missedInfo = calculateHabitMissedInfo(
+    { frequency: 'daily', created_local_date: '2026-12-20' },
+    ['2026-12-20', '2026-12-21'],
+    today
+  );
+  assert.equal(missedInfo.missed_yesterday, true);
+  assert.equal(missedInfo.missed_last_scheduled, true);
+  assert.equal(missedInfo.missed_count_7d, 2);
+  assert.equal(missedInfo.at_risk, true);
+
+  const onTrackInfo = calculateHabitMissedInfo(
+    { frequency: 'daily', created_local_date: '2026-12-20' },
+    ['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'],
+    today
+  );
+  assert.equal(onTrackInfo.missed_yesterday, false);
+  assert.equal(onTrackInfo.at_risk, false);
+
+  const ranked = rankTodayHabits([
+    { id: 99, name: 'New habit', completed: false, missed_yesterday: false, missed_last_scheduled: false, at_risk: false, stats: { current_streak: 0, completion_rate: 0 } },
+    { id: 5, name: 'Missed habit', completed: false, ...missedInfo, stats: { current_streak: 0, completion_rate: 50 } },
+    { id: 3, name: 'Active streak habit', completed: false, ...onTrackInfo, stats: { current_streak: 4, completion_rate: 100 } },
+    { id: 1, name: 'Completed habit', completed: true, ...missedInfo, stats: { current_streak: 2, completion_rate: 80 } },
+  ]);
+
+  assert.deepEqual(ranked.map((h) => h.name), [
+    'Missed habit',
+    'Active streak habit',
+    'New habit',
+    'Completed habit',
+  ]);
 });

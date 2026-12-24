@@ -4,14 +4,18 @@ import { pool, query } from '../config/db.js';
 import { requireAuth } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { asyncHandler, badRequest, conflict, notFound } from '../utils/errors.js';
+import { recordUserActivitySnapshot } from '../services/dashboardHistory.js';
+import { processHabitCheckInReward } from '../services/rewards.js';
 import {
   addDays,
+  calculateHabitMissedInfo,
   calculateHabitStats,
   createdLocalDate,
   dayCountInMonth,
   isDateString,
   isHabitScheduled,
   localDateInZone,
+  rankTodayHabits,
   weekStart,
 } from '../services/habits.js';
 
@@ -203,16 +207,26 @@ router.get(
       }
       return isHabitScheduled(habit, today);
     });
-    const result = visible.map((habit) => ({
-      ...habitWithStats(habit, logsByHabit, today, weekStartsOn, req.user.timezone),
-      completed: todayCounts.has(String(habit.id)),
-      week_completed: weekCounts.get(String(habit.id)) || 0,
+    const result = rankTodayHabits(visible.map((habit) => {
+      const enriched = habitWithStats(habit, logsByHabit, today, weekStartsOn, req.user.timezone);
+      const dates = logsByHabit.get(String(habit.id)) || [];
+      const missed = calculateHabitMissedInfo(enriched, dates, today, weekStartsOn);
+      const completedToday = todayCounts.has(String(habit.id));
+      return {
+        ...enriched,
+        ...missed,
+        at_risk: completedToday ? false : missed.at_risk,
+        completed: completedToday,
+        week_completed: weekCounts.get(String(habit.id)) || 0,
+      };
     }));
     const completed = result.filter((habit) => habit.completed).length;
+    const missedCount = result.filter((habit) => !habit.completed && (habit.missed_last_scheduled || habit.at_risk)).length;
     res.json({
       date: today,
       completed,
       total: result.length,
+      missed_count: missedCount,
       completion_percentage: result.length ? Math.round((completed / result.length) * 100) : 0,
       habits: result,
     });
@@ -322,6 +336,7 @@ router.post(
       ]
     );
     const habit = await loadOwnedHabit(req.user.id, result.insertId);
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(201).json({ habit: publicHabit(habit, req.user.timezone) });
   })
 );
@@ -385,6 +400,7 @@ router.patch(
       ]
     );
     const updated = await loadOwnedHabit(req.user.id, habitId);
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.json({ habit: publicHabit(updated, req.user.timezone) });
   })
 );
@@ -402,6 +418,7 @@ router.patch(
       await loadOwnedHabit(req.user.id, habitId);
     }
     const habit = await loadOwnedHabit(req.user.id, habitId);
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.json({ habit: publicHabit(habit, req.user.timezone) });
   })
 );
@@ -412,6 +429,7 @@ router.delete(
     const habitId = idSchema.parse(req.params.id);
     const [result] = await pool.execute('DELETE FROM habits WHERE id = ? AND user_id = ?', [habitId, req.user.id]);
     if (result.affectedRows === 0) throw notFound('Habit not found');
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(204).end();
   })
 );
@@ -435,7 +453,15 @@ router.post(
         'INSERT INTO habit_logs (user_id, habit_id, log_date, value) VALUES (?, ?, ?, 1)',
         [req.user.id, habitId, logDate]
       );
-      res.status(201).json({ check_in: { id: String(result.insertId), habit_id: habitId, date: logDate } });
+      await recordUserActivitySnapshot(req.user.id, req.user.timezone);
+      let rewards = null;
+      try {
+        rewards = await processHabitCheckInReward(req.user.id, req.user.timezone, habit, logDate);
+      } catch (err) {
+        console.warn('[rewards] habit check-in reward skipped:', err.message);
+      }
+      const payload = { check_in: { id: String(result.insertId), habit_id: habitId, date: logDate } };
+      res.status(201).json(rewards ? { ...payload, rewards } : payload);
     } catch (err) {
       if (err.code === 'ER_DUP_ENTRY') throw conflict('This habit is already checked off for that date');
       throw err;
@@ -453,6 +479,7 @@ router.delete(
       'DELETE FROM habit_logs WHERE habit_id = ? AND user_id = ? AND log_date = ?',
       [habitId, req.user.id, logDate]
     );
+    await recordUserActivitySnapshot(req.user.id, req.user.timezone);
     res.status(204).end();
   })
 );

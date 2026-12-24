@@ -11,6 +11,7 @@ import {
   createdLocalDate,
 } from '../services/habits.js';
 import { localDateRangeUtc, sqlUtcToEpoch } from '../services/scheduler.js';
+import { normalizeSnapshotRow, upsertDailySnapshot } from '../services/dashboardHistory.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -239,6 +240,39 @@ router.get(
       }
     }
 
+    // Read persistent historical snapshots so past days remain accurate even if records were later edited or deleted.
+    if (to >= today && from <= today) {
+      await upsertDailySnapshot(req.user.id, timeZone, today).catch(() => {});
+    }
+    const storedSnapshotRows = await query(
+      `SELECT * FROM daily_progress_snapshots
+       WHERE user_id = ? AND snapshot_date >= ? AND snapshot_date <= ?
+       ORDER BY snapshot_date ASC`,
+      [req.user.id, from, to]
+    ).catch(() => []);
+    const historySnapshots = storedSnapshotRows.map(normalizeSnapshotRow).filter(Boolean);
+    const snapshotByDate = new Map(historySnapshots.map((s) => [s.date, s]));
+
+    // For strictly past days that already have a persisted snapshot, prefer the snapshot values.
+    const mergedDaily = [...daily.values()].map((item) => {
+      const snap = snapshotByDate.get(item.date);
+      if (!snap || item.date >= today) return item;
+      return {
+        ...item,
+        tasks_due: Math.max(item.tasks_due, snap.tasks_planned),
+        tasks_completed: Math.max(item.tasks_completed, snap.tasks_completed),
+        habits_completed: Math.max(item.habits_completed, snap.habits_completed),
+        habits_scheduled: snap.habits_scheduled,
+        focus_actual_seconds: Math.max(item.focus_actual_seconds, snap.focus_actual_seconds),
+        focus_planned_seconds: snap.focus_planned_seconds || item.focus_planned_seconds,
+        study_actual_seconds: Math.max(item.study_actual_seconds, snap.study_actual_seconds),
+        study_planned_minutes: Math.max(item.study_planned_minutes || 0, snap.study_planned_minutes),
+        daily_progress_percent: snap.daily_progress_percent,
+        productivity_score: snap.productivity_score,
+        persisted: true,
+      };
+    });
+
     const focusTotals = focusTotalsRows[0] || {};
     const projects = projectStatsRows[0] || {};
     const goals = goalStatsRows[0] || {};
@@ -264,7 +298,8 @@ router.get(
         active_goals: number(goals.active_goals),
         goal_progress_percent: number(goals.average_progress),
       },
-      daily: [...daily.values()],
+      daily: mergedDaily,
+      history_snapshots: historySnapshots,
     });
   })
 );

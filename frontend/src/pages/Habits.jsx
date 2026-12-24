@@ -6,6 +6,7 @@ import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import { localDateString, formatTaskDate } from '../utils/taskDates';
 import { HABIT_ICONS } from '../utils/habitOptions';
+import { notifyRewards } from '../utils/rewardToast';
 import { Card } from '../components/ui/Card';
 import Button from '../components/ui/Button';
 import Badge from '../components/ui/Badge';
@@ -205,9 +206,13 @@ export default function Habits() {
   const toggleCheckIn = async (habit) => {
     setBusyId(habit.id);
     try {
-      if (habit.completed) await api.delete(`/habits/${habit.id}/check-ins/${today.date}`);
-      else await api.post(`/habits/${habit.id}/check-ins`, { date: today.date });
-      toast.success(habit.completed ? 'Check-in undone.' : 'Habit checked off.');
+      if (habit.completed) {
+        await api.delete(`/habits/${habit.id}/check-ins/${today.date}`);
+        toast.success('Check-in undone.');
+      } else {
+        const res = await api.post(`/habits/${habit.id}/check-ins`, { date: today.date });
+        notifyRewards(toast, res?.rewards, 'Habit checked off.');
+      }
       await load();
     } catch (err) {
       toast.error(err.message);

@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { ArrowRight, LogOut } from 'lucide-react';
 import {
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -16,6 +16,7 @@ import { formatDateTime } from '../utils/dateTime';
 import Button from '../components/ui/Button';
 import Field from '../components/ui/Field';
 import Section from '../components/ui/Section';
+import { ProgressBar } from '../components/ui/Progress';
 import { Avatar } from '../layouts/AppLayout';
 
 const INTERESTS = ['Fitness', 'Reading', 'Coding', 'Learning', 'Writing', 'Design', 'Music', 'Business', 'Travel', 'Gaming', 'Health', 'Finance'];
@@ -38,7 +39,16 @@ export default function Profile() {
   const [deleteConfirmation, setDeleteConfirmation] = useState('');
   const [deletePassword, setDeletePassword] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [rewardSummary, setRewardSummary] = useState(null);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+
+  useEffect(() => {
+    let active = true;
+    api.get('/rewards/overview')
+      .then((res) => { if (active) setRewardSummary(res); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const save = async (e) => {
     e.preventDefault();
@@ -198,6 +208,31 @@ export default function Profile() {
       </form>
 
       <div className="hv-settings hv-settings__stack">
+        {rewardSummary?.profile && (
+          <Section
+            title={`Level ${rewardSummary.profile.level}`}
+            subtitle={`${rewardSummary.profile.total_xp} total XP · ${rewardSummary.summary.unlocked_count} of ${rewardSummary.summary.total_count} achievements unlocked`}
+            actions={
+              <Link to="/achievements" className="hv-w-link">
+                View all <ArrowRight size={14} aria-hidden />
+              </Link>
+            }
+            ruled
+          >
+            <ProgressBar
+              value={rewardSummary.profile.progress_percent}
+              size="sm"
+              label="Progress to next level"
+            />
+            <div className="hv-muted" style={{ marginTop: 8, fontSize: 'var(--t-sm)' }}>
+              {rewardSummary.profile.xp_to_next} XP to Level {rewardSummary.profile.level + 1}
+              {rewardSummary.profile.recovery.comebacks_count > 0
+                ? ` · ${rewardSummary.profile.recovery.comebacks_count} comeback${rewardSummary.profile.recovery.comebacks_count === 1 ? '' : 's'}`
+                : ''}
+            </div>
+          </Section>
+        )}
+
         <Section
           title="Personal data export"
           subtitle="Download a copy of your profile, preferences and personal records."

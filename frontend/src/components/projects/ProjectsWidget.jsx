@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Briefcase, Plus } from 'lucide-react';
-import { api, subscribeDataChange } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { useToast } from '../../context/ToastContext';
 import Section from '../ui/Section';
 import { ListRow, ListRows } from '../ui/ListRow';
@@ -21,19 +21,30 @@ export default function ProjectsWidget() {
   const [error, setError] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
-      setData(await api.get('/projects/widget'));
+      const next = await api.get('/projects/widget');
+      if (requestId !== requestIdRef.current) return;
+      setData(next);
+      setError(null);
     } catch (loadError) {
-      setError(loadError);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(loadError);
     }
   }, []);
 
   useEffect(() => {
     load();
-    return subscribeDataChange(['/tasks', '/projects'], load);
+    const stopData = subscribeDataChange(['/tasks', '/projects', '/dashboard', '/users/me'], () => load({ silent: true }));
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const createProject = async (project) => {
@@ -42,7 +53,6 @@ export default function ProjectsWidget() {
       await api.post('/projects', project);
       setModalOpen(false);
       toast.success('Project created.');
-      await load();
     } catch (saveError) {
       toast.error(saveError.message);
     } finally {
@@ -67,7 +77,7 @@ export default function ProjectsWidget() {
             icon={AlertTriangle}
             title="Couldn't load projects"
             text={error.message}
-            action={<Button size="sm" onClick={load}>Try again</Button>}
+            action={<Button size="sm" onClick={() => load()}>Try again</Button>}
           />
         ) : !data ? (
           <div className="hv-w-skeleton" aria-busy="true">
@@ -116,6 +126,28 @@ export default function ProjectsWidget() {
                 text="Group related tasks and milestones into a project."
                 action={<Button size="sm" variant="primary" icon={Plus} onClick={() => setModalOpen(true)}>Create project</Button>}
               />
+            )}
+
+            {data.overdue_projects?.length > 0 && (
+              <>
+                <div className="hv-w-subhead hv-w-overdue">
+                  <AlertTriangle size={13} aria-hidden /> Overdue projects
+                </div>
+                <ListRows>
+                  {data.overdue_projects.slice(0, 2).map((project) => (
+                    <ListRow
+                      key={project.id}
+                      compact
+                      title={
+                        <Link to={`/projects/${project.id}`} className="hv-w-row-link">
+                          {project.name}
+                        </Link>
+                      }
+                      meta={<time className="hv-w-overdue" dateTime={project.deadline}>{formatTaskDate(project.deadline)}</time>}
+                    />
+                  ))}
+                </ListRows>
+              </>
             )}
 
             {data.upcoming_deadlines.length > 0 && (

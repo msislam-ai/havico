@@ -9,7 +9,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth, firebaseConfigured, googleProvider } from '../services/firebase';
-import { api } from '../services/api';
+import { api, setDataChangeUser } from '../services/api';
 import { applyTheme, storedTheme } from '../utils/theme';
 import { applyDisplayFormats } from '../utils/dateTime';
 
@@ -25,6 +25,7 @@ export function AuthProvider({ children }) {
     setProfileError(null);
     try {
       const data = await api.get('/users/me');
+      setDataChangeUser(data?.user?.id ?? null);
       setProfile(data);
       applyTheme(data.user.theme);
       applyDisplayFormats(data.preferences);
@@ -59,11 +60,14 @@ export function AuthProvider({ children }) {
     return onAuthStateChanged(auth, async (u) => {
       setFirebaseUser(u);
       if (!u) {
+        setDataChangeUser(null);
         setProfile(null);
         setProfileError(null);
         setAuthReady(true);
         return;
       }
+      setDataChangeUser(null);
+      setProfile(null);
       try {
         await loadProfile();
       } catch {
@@ -82,6 +86,7 @@ export function AuthProvider({ children }) {
       authReady,
       reloadProfile: loadProfile,
       applyProfile: (data) => {
+        setDataChangeUser(data?.user?.id ?? null);
         setProfile(data);
         applyTheme(data.user.theme);
         applyDisplayFormats(data.preferences);
@@ -98,7 +103,11 @@ export function AuthProvider({ children }) {
       },
       resetPassword: (email) =>
         auth ? sendPasswordResetEmail(auth, email) : Promise.resolve(),
-      logout: () => (auth ? signOut(auth) : loadProfile()),
+      logout: () => {
+        setDataChangeUser(null);
+        setProfile(null);
+        return auth ? signOut(auth) : loadProfile();
+      },
     }),
     [firebaseUser, profile, profileError, authReady, loadProfile]
   );

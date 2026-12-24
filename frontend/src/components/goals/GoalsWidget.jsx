@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, CalendarDays, Flag, Plus, Target } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { formatTaskDate } from '../../utils/taskDates';
 import Section from '../ui/Section';
 import { ListRow, ListRows } from '../ui/ListRow';
@@ -19,18 +19,30 @@ export default function GoalsWidget() {
   const [error, setError] = useState(null);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const requestIdRef = useRef(0);
 
-  const load = useCallback(async () => {
-    setError(null);
+  const load = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setError(null);
     try {
-      setData(await api.get('/goals/widget'));
+      const next = await api.get('/goals/widget');
+      if (requestId !== requestIdRef.current) return;
+      setData(next);
+      setError(null);
     } catch (loadError) {
-      setError(loadError);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setError(loadError);
     }
   }, []);
 
   useEffect(() => {
     load();
+    const stopData = subscribeDataChange(['/goals', '/dashboard', '/users/me'], () => load({ silent: true }));
+    const stopFocus = subscribeVisibilityRefresh(() => load({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [load]);
 
   const saveGoal = async (goal) => {
@@ -39,7 +51,6 @@ export default function GoalsWidget() {
       await api.post('/goals', goal);
       toast.success('Goal created.');
       setFormOpen(false);
-      await load();
     } catch (saveError) {
       toast.error(saveError.message);
     } finally {
@@ -65,7 +76,7 @@ export default function GoalsWidget() {
             icon={Target}
             title="Couldn't load goals"
             text={error.message}
-            action={<Button size="sm" onClick={load}>Try again</Button>}
+            action={<Button size="sm" onClick={() => load()}>Try again</Button>}
           />
         ) : !data ? (
           <div className="hv-w-skeleton" aria-busy="true">
@@ -80,27 +91,32 @@ export default function GoalsWidget() {
 
             {data.active_goals.length ? (
               <ListRows as="ul" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                {data.active_goals.slice(0, 3).map((goal) => (
-                  <ListRow
-                    key={goal.id}
-                    as="li"
-                    compact
-                    control={
-                      <ProgressRing
-                        value={goal.progress_percent}
-                        size={36}
-                        stroke={3.5}
-                        label={`${goal.title} progress`}
-                      />
-                    }
-                    title={
-                      <Link to={`/goals/${goal.id}`} className="hv-w-row-link">
-                        {goal.title}
-                      </Link>
-                    }
-                    meta={goal.deadline ? <time dateTime={goal.deadline}>{formatTaskDate(goal.deadline)}</time> : undefined}
-                  />
-                ))}
+                {(() => {
+                  const overdueIds = new Set((data.overdue_goals || []).slice(0, 2).map((goal) => goal.id));
+                  const filtered = data.active_goals.filter((goal) => !overdueIds.has(goal.id));
+                  const shown = filtered.length > 0 ? filtered : data.active_goals;
+                  return shown.slice(0, 3).map((goal) => (
+                    <ListRow
+                      key={goal.id}
+                      as="li"
+                      compact
+                      control={
+                        <ProgressRing
+                          value={goal.progress_percent}
+                          size={36}
+                          stroke={3.5}
+                          label={`${goal.title} progress`}
+                        />
+                      }
+                      title={
+                        <Link to={`/goals/${goal.id}`} className="hv-w-row-link">
+                          {goal.title}
+                        </Link>
+                      }
+                      meta={goal.deadline ? <time dateTime={goal.deadline}>{formatTaskDate(goal.deadline)}</time> : undefined}
+                    />
+                  ));
+                })()}
               </ListRows>
             ) : (
               <EmptyState

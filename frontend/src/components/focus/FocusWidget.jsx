@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Pause, Play, Square } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { useFocusTimer } from '../../context/FocusTimerContext';
-import { api } from '../../services/api';
+import { api, subscribeDataChange, subscribeVisibilityRefresh } from '../../services/api';
 import { formatCountdown } from '../../utils/focusTimer';
 import { ProgressBar, ProgressRing } from '../ui/Progress';
 import Button from '../ui/Button';
@@ -28,7 +28,6 @@ export default function FocusWidget() {
     loading: timerLoading,
     action,
     error: timerError,
-    lastFinished,
     startTimer,
     pauseTimer,
     resumeTimer,
@@ -36,23 +35,34 @@ export default function FocusWidget() {
   } = useFocusTimer();
   const [stats, setStats] = useState(null);
   const [statsError, setStatsError] = useState(null);
+  const requestIdRef = useRef(0);
 
-  const loadStats = useCallback(async () => {
-    setStatsError(null);
+  const loadStats = useCallback(async ({ silent = false } = {}) => {
+    const requestId = ++requestIdRef.current;
+    if (!silent) setStatsError(null);
     try {
-      setStats(await api.get('/focus-sessions/stats'));
+      const next = await api.get('/focus-sessions/stats');
+      if (requestId !== requestIdRef.current) return;
+      setStats(next);
+      setStatsError(null);
     } catch (err) {
-      setStatsError(err);
+      if (requestId !== requestIdRef.current) return;
+      if (!silent) setStatsError(err);
     }
   }, []);
 
   useEffect(() => {
     loadStats();
+    const stopData = subscribeDataChange(
+      ['/focus-sessions', '/focus', '/users/me/preferences', '/users/me'],
+      () => loadStats({ silent: true })
+    );
+    const stopFocus = subscribeVisibilityRefresh(() => loadStats({ silent: true }));
+    return () => {
+      stopData();
+      stopFocus();
+    };
   }, [loadStats]);
-
-  useEffect(() => {
-    if (lastFinished) loadStats();
-  }, [lastFinished, loadStats]);
 
   const run = async (operation, successMessage) => {
     try {
@@ -165,7 +175,7 @@ export default function FocusWidget() {
           icon={AlertTriangle}
           title="Couldn't load focus summary"
           text={statsError.message}
-          action={<Button variant="secondary" size="sm" onClick={loadStats}>Try again</Button>}
+          action={<Button variant="secondary" size="sm" onClick={() => loadStats()}>Try again</Button>}
         />
       ) : !stats ? (
         <div className="hv-w-skeleton" aria-busy="true">
