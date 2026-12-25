@@ -3,7 +3,7 @@ import { auth, firebaseConfigured } from './firebase';
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
 export class ApiError extends Error {
-  constructor(message, { status, code, fields, conflicts, requiresConfirmation, details } = {}) {
+  constructor(message, { status, code, fields, conflicts, requiresConfirmation, details, aborted } = {}) {
     super(message);
     this.status = status;
     this.code = code;
@@ -11,6 +11,7 @@ export class ApiError extends Error {
     this.conflicts = conflicts;
     this.requiresConfirmation = requiresConfirmation;
     this.details = details;
+    this.aborted = Boolean(aborted);
   }
 }
 
@@ -139,9 +140,12 @@ export function subscribeVisibilityRefresh(listener, minIntervalMs = 15_000) {
   };
 }
 
-async function executeRequest(method, path, body) {
+async function executeRequest(method, path, body, options = {}) {
   // The ID token is attached here; the server derives the user identity from it, never from the body.
   const token = await authToken();
+  if (options?.signal?.aborted) {
+    throw new ApiError('Request cancelled.', { code: 'ABORTED', aborted: true });
+  }
   let res;
   try {
     res = await fetch(`${BASE}${path}`, {
@@ -151,9 +155,16 @@ async function executeRequest(method, path, body) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal: options?.signal,
     });
-  } catch {
+  } catch (err) {
+    if (err?.name === 'AbortError' || options?.signal?.aborted) {
+      throw new ApiError('Request cancelled.', { code: 'ABORTED', aborted: true });
+    }
     throw new ApiError('Cannot reach the server. Check your connection and try again.', { code: 'NETWORK' });
+  }
+  if (options?.signal?.aborted) {
+    throw new ApiError('Request cancelled.', { code: 'ABORTED', aborted: true });
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
@@ -165,6 +176,7 @@ async function executeRequest(method, path, body) {
       conflicts: e?.conflicts,
       requiresConfirmation: e?.requires_confirmation === true,
       details: data,
+      aborted: e?.code === 'AI_CANCELLED' || data?.cancelled === true,
     });
   }
   if (method !== 'GET') {
@@ -175,12 +187,12 @@ async function executeRequest(method, path, body) {
   return data;
 }
 
-function request(method, path, body) {
-  if (method !== 'GET') return executeRequest(method, path, body);
+function request(method, path, body, options = {}) {
+  if (method !== 'GET' || options?.signal) return executeRequest(method, path, body, options);
   const key = `${activeDataUserId || 'anon'}:${mutationEpoch}:${path}`;
   const existing = inFlightGets.get(key);
   if (existing) return existing;
-  const pending = executeRequest('GET', path, undefined).finally(() => {
+  const pending = executeRequest('GET', path, undefined, options).finally(() => {
     if (inFlightGets.get(key) === pending) inFlightGets.delete(key);
   });
   inFlightGets.set(key, pending);
@@ -188,11 +200,11 @@ function request(method, path, body) {
 }
 
 export const api = {
-  get: (path) => request('GET', path),
-  post: (path, body) => request('POST', path, body ?? {}),
-  put: (path, body) => request('PUT', path, body ?? {}),
-  patch: (path, body) => request('PATCH', path, body ?? {}),
-  delete: (path, body) => request('DELETE', path, body),
+  get: (path, options) => request('GET', path, undefined, options),
+  post: (path, body, options) => request('POST', path, body ?? {}, options),
+  put: (path, body, options) => request('PUT', path, body ?? {}, options),
+  patch: (path, body, options) => request('PATCH', path, body ?? {}, options),
+  delete: (path, body, options) => request('DELETE', path, body, options),
   download: async (path) => {
     const token = await authToken();
     let response;

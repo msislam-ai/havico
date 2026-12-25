@@ -485,6 +485,188 @@ async function runTests() {
     assert.equal(orCalledAfterMutation, false, 'Fallback must NOT run after a side-effecting tool already executed');
     pass('Single-execution tool safeguard prevents duplicate mutations and unsafe post-tool fallback');
 
+    // 15. Gemini Interactions API cancellation via AbortSignal (no retry, no fallback, no health penalty)
+    clearAiEnv();
+    process.env.AI_PROVIDER = 'auto';
+    process.env.AI_FALLBACK_ENABLED = 'true';
+    process.env.AI_FREE_ONLY = 'true';
+    process.env.AI_MAX_RETRIES = '2';
+    process.env.GEMINI_API_KEY = 'fake-gemini';
+    process.env.GEMINI_MODEL = 'gemini-helium';
+    process.env.GEMINI_FALLBACK_MODELS = '';
+    process.env.OPENROUTER_API_KEY = 'fake-or';
+    process.env.OPENROUTER_MODEL = 'openrouter/free';
+
+    const gemCtrl = new AbortController();
+    let gemSignalSeen = false;
+    let gemFallbackCalled = false;
+    let gemAttempts = 0;
+    await assert.rejects(
+      () => runAssistantConversation({
+        systemInstruction: 'test',
+        userMessage: 'Long request',
+        toolDeclarations: [],
+        signal: gemCtrl.signal,
+        executeTool: async () => ({}),
+        overrides: {
+          skipBackoffDelay: true,
+          geminiClient: {
+            interactions: {
+              create: async (_params, options) => {
+                gemAttempts += 1;
+                gemSignalSeen = Boolean(options?.signal);
+                setTimeout(() => gemCtrl.abort(), 15);
+                return new Promise((_res, rej) => {
+                  options.signal.addEventListener('abort', () => {
+                    const e = new Error('aborted');
+                    e.name = 'AbortError';
+                    rej(e);
+                  });
+                });
+              },
+            },
+          },
+          fetchImpl: async () => {
+            gemFallbackCalled = true;
+            return mockJsonResponse(200, { choices: [{ message: { role: 'assistant', content: 'Should never run' } }] });
+          },
+        },
+      }),
+      (err) => err.code === AI_ERROR_CODES.CANCELLED && err.status === 499
+    );
+    assert.equal(gemSignalSeen, true, 'Gemini adapter must pass AbortSignal to client.interactions.create');
+    assert.equal(gemAttempts, 1, 'Cancelled Gemini request must NOT retry');
+    assert.equal(gemFallbackCalled, false, 'Cancelled Gemini request must NOT fall back to OpenRouter');
+    const gHealth = getAiStatus().providers.find((p) => p.provider === 'gemini');
+    assert.equal(gHealth.models[0].total_failures, 0, 'User cancellation must NOT increment failure count');
+    assert.equal(gHealth.models[0].cooldown_remaining_ms, 0, 'User cancellation must NOT trigger cooldown');
+    pass('Gemini cancellation aborts SDK request, skips retry/fallback, and preserves provider health');
+
+    // 16. OpenAI-compatible (OpenRouter / Groq) cancellation via AbortSignal
+    const oaiCtrl = new AbortController();
+    let oaiSignalAborted = false;
+    await assert.rejects(
+      () => runOpenAiCompatibleConversation({
+        providerConfig: {
+          name: 'openrouter',
+          label: 'OpenRouter',
+          apiKey: 'fake-or-key',
+          baseUrl: 'https://openrouter.ai/api/v1/chat/completions',
+          extraHeaders: {},
+        },
+        model: 'openrouter/free',
+        systemInstruction: 'test',
+        userMessage: 'Cancel me',
+        canonicalTools: [],
+        signal: oaiCtrl.signal,
+        executeTool: async () => ({}),
+        fetchImpl: async (_url, init) => {
+          setTimeout(() => oaiCtrl.abort(), 15);
+          return new Promise((_res, rej) => {
+            init.signal.addEventListener('abort', () => {
+              oaiSignalAborted = true;
+              const e = new Error('aborted');
+              e.name = 'AbortError';
+              rej(e);
+            });
+          });
+        },
+      }),
+      (err) => err.code === AI_ERROR_CODES.CANCELLED
+    );
+    assert.equal(oaiSignalAborted, true, 'OpenAI-compatible fetch signal must abort immediately');
+    pass('OpenAI-compatible (OpenRouter/Groq) cancellation aborts active fetch immediately');
+
+    // 17. Ollama cancellation via AbortSignal
+    clearAiEnv();
+    process.env.OLLAMA_BASE_URL = 'http://127.0.0.1:11434';
+    process.env.OLLAMA_MODEL = 'llama3.2';
+    const olCtrl = new AbortController();
+    let olSignalAborted = false;
+    await assert.rejects(
+      () => runOllamaConversation({
+        model: 'llama3.2',
+        systemInstruction: 'test',
+        userMessage: 'Cancel local',
+        canonicalTools: [],
+        signal: olCtrl.signal,
+        executeTool: async () => ({}),
+        fetchImpl: async (_url, init) => {
+          setTimeout(() => olCtrl.abort(), 15);
+          return new Promise((_res, rej) => {
+            init.signal.addEventListener('abort', () => {
+              olSignalAborted = true;
+              const e = new Error('aborted');
+              e.name = 'AbortError';
+              rej(e);
+            });
+          });
+        },
+      }),
+      (err) => err.code === AI_ERROR_CODES.CANCELLED
+    );
+    assert.equal(olSignalAborted, true, 'Ollama fetch signal must abort immediately');
+    pass('Ollama cancellation aborts active fetch immediately');
+
+    // 18. Cancellation during multi-tool execution stops subsequent tools and model calls
+    const toolCtrl = new AbortController();
+    let toolCallsExecuted = 0;
+    let modelCalls = 0;
+    await assert.rejects(
+      () => runGeminiConversation({
+        model: 'gemini-helium',
+        systemInstruction: 'test',
+        userMessage: 'Run two tools',
+        canonicalTools: [canonicalTools[0]],
+        signal: toolCtrl.signal,
+        executeTool: async () => {
+          toolCallsExecuted += 1;
+          toolCtrl.abort();
+          return { status: 'completed', data: {} };
+        },
+        clientOverride: {
+          interactions: {
+            create: async () => {
+              modelCalls += 1;
+              return {
+                steps: [
+                  { type: 'function_call', id: 'fc_a', name: 'list_tasks', arguments: { filter: 'all' } },
+                  { type: 'function_call', id: 'fc_b', name: 'list_tasks', arguments: { filter: 'today' } },
+                ],
+              };
+            },
+          },
+        },
+      }),
+      (err) => err.code === AI_ERROR_CODES.CANCELLED
+    );
+    assert.equal(toolCallsExecuted, 1, 'Second tool call must NOT execute after cancellation');
+    assert.equal(modelCalls, 1, 'Follow-up model call must NOT execute after cancellation');
+    pass('Cancellation during tool loop stops remaining tool calls and follow-up model requests');
+
+    // 19. Pre-aborted signal never invokes any provider or tool
+    const preCtrl = new AbortController();
+    preCtrl.abort();
+    let preCalled = false;
+    await assert.rejects(
+      () => runOpenAiCompatibleConversation({
+        providerConfig: { name: 'groq', label: 'Groq', apiKey: 'k', baseUrl: 'https://api.groq.com/openai/v1/chat/completions' },
+        model: 'llama-3.3-70b-versatile',
+        systemInstruction: 'test',
+        userMessage: 'Already aborted',
+        canonicalTools: [],
+        signal: preCtrl.signal,
+        executeTool: async () => ({}),
+        fetchImpl: async () => {
+          preCalled = true;
+          return mockJsonResponse(200, {});
+        },
+      }),
+      (err) => err.code === AI_ERROR_CODES.CANCELLED
+    );
+    assert.equal(preCalled, false, 'Pre-aborted request must never call provider fetch');
+    pass('Pre-aborted signal exits immediately before invoking any provider');
+
     console.log(`\nALL ${passed} MOCKED MULTI-PROVIDER AI TESTS PASSED.`);
   } finally {
     restoreEnv();

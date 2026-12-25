@@ -3,7 +3,9 @@ import {
   AI_ERROR_CODES,
   AiServiceError,
   FREE_GEMINI_MODELS,
+  assertNotAborted,
   classifyUpstreamError,
+  createCancelledError,
   dedupeStrings,
   extractErrorMessageFromBody,
   normalizeCanonicalHistory,
@@ -132,8 +134,10 @@ export async function runGeminiConversation({
   executeTool,
   maxSteps = 8,
   timeoutMs = 60000,
+  signal = null,
   clientOverride = null,
 }) {
+  assertNotAborted(signal, { provider: 'gemini', model });
   const config = getGeminiConfig();
   const client = clientOverride || getGeminiClient(config.apiKey);
   const toolDeclarations = toGeminiToolDeclarations(canonicalTools);
@@ -144,6 +148,8 @@ export async function runGeminiConversation({
   let usageTotal = null;
 
   for (let step = 0; step < maxSteps; step++) {
+    assertNotAborted(signal, { provider: 'gemini', model });
+
     const requestParams = {
       model,
       store: false,
@@ -158,11 +164,15 @@ export async function runGeminiConversation({
     try {
       // Do not pass deprecated temperature/top_p or tight max_output_tokens to gemini-helium.
       interaction = await withTimeout(
-        () => client.interactions.create(requestParams),
+        (combinedSignal) => client.interactions.create(requestParams, { signal: combinedSignal }),
         timeoutMs,
-        'Google Gemini'
+        'Google Gemini',
+        signal
       );
     } catch (err) {
+      if (signal?.aborted || err?.code === AI_ERROR_CODES.CANCELLED || err?.isCancelled === true) {
+        throw createCancelledError({ provider: 'gemini', model });
+      }
       const httpStatus = Number(err?.status || err?.statusCode || err?.httpMeta?.response?.status || 0);
       const retryAfterMs = parseRetryAfterMs(err?.httpMeta?.response?.headers || err?.headers);
       const detail = extractErrorMessageFromBody(err?.body || err?.error || err?.message);
@@ -173,8 +183,11 @@ export async function runGeminiConversation({
         httpStatus,
         detail,
         retryAfterMs,
+        signal,
       });
     }
+
+    assertNotAborted(signal, { provider: 'gemini', model });
 
     lastInteraction = interaction;
     usageTotal = accumulateUsage(usageTotal, extractUsage(interaction));
@@ -193,13 +206,15 @@ export async function runGeminiConversation({
     }
 
     for (const call of functionCalls) {
+      assertNotAborted(signal, { provider: 'gemini', model });
       const parsedArgs = safeJsonParseArgs(call.arguments);
       let outcome;
       if (!parsedArgs.ok) {
         outcome = { status: 'error', error: parsedArgs.error, code: AI_ERROR_CODES.INVALID_TOOL_ARGS };
       } else {
-        outcome = await executeTool(call.name, parsedArgs.value, { callId: call.id });
+        outcome = await executeTool(call.name, parsedArgs.value, { callId: call.id, signal });
       }
+      assertNotAborted(signal, { provider: 'gemini', model });
       inputSteps.push({
         type: 'function_result',
         call_id: call.id,

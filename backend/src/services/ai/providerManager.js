@@ -1,7 +1,10 @@
 import {
   AI_ERROR_CODES,
   AiServiceError,
+  abortableDelay,
+  assertNotAborted,
   computeBackoffMs,
+  createCancelledError,
   getAiRuntimeConfig,
   isModelAllowedInFreeMode,
   redactSecrets,
@@ -308,8 +311,10 @@ export async function runAssistantConversation({
   toolDeclarations = [],
   executeTool,
   maxSteps = 8,
+  signal = null,
   overrides = {},
 }) {
+  assertNotAborted(signal);
   const runtime = getAiRuntimeConfig();
   const configs = overrides.configs || getProviderConfigs();
   const providerOrder = resolveProviderOrder(runtime.provider, runtime.fallbackEnabled);
@@ -353,6 +358,7 @@ export async function runAssistantConversation({
   let executedAnyTool = false;
 
   const safeExecuteTool = async (toolName, args, meta = {}) => {
+    assertNotAborted(signal);
     const key = stableArgsKey(toolName, args);
     if (toolResultCache.has(key)) {
       return toolResultCache.get(key);
@@ -361,7 +367,7 @@ export async function runAssistantConversation({
     if (!isReadOnlyTool(toolName)) {
       executedSideEffectTool = true;
     }
-    const outcome = await executeTool(toolName, args, meta);
+    const outcome = await executeTool(toolName, args, { ...meta, signal });
     toolResultCache.set(key, outcome);
     return outcome;
   };
@@ -377,6 +383,7 @@ export async function runAssistantConversation({
 
     let providerFailedPermanently = false;
     for (let attempt = 1; attempt <= Math.max(1, maxRetries + 1); attempt++) {
+      assertNotAborted(signal, { provider: target.provider, model: target.model });
       const started = Date.now();
       try {
         const result = await invokeTarget(
@@ -390,9 +397,11 @@ export async function runAssistantConversation({
             maxSteps,
             timeoutMs: runtime.timeoutMs,
             maxOutputTokens: runtime.maxOutputTokens,
+            signal,
           },
           overrides
         );
+        assertNotAborted(signal, { provider: target.provider, model: target.model });
         const latencyMs = Date.now() - started;
         recordTargetSuccess(target.provider, target.model, {
           latencyMs,
@@ -429,6 +438,9 @@ export async function runAssistantConversation({
               model: target.model,
               fallbackEligible: true,
             });
+        if (signal?.aborted || err.code === AI_ERROR_CODES.CANCELLED || err.isCancelled === true) {
+          throw createCancelledError({ provider: target.provider, model: target.model });
+        }
         lastError = err;
         recordTargetFailure(target.provider, target.model, err, { latencyMs });
         attempted.push({
@@ -463,7 +475,7 @@ export async function runAssistantConversation({
 
         const delayMs = overrides.skipBackoffDelay ? 0 : computeBackoffMs(attempt, err.retryAfterMs);
         if (delayMs > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          await abortableDelay(delayMs, signal);
         }
       }
     }

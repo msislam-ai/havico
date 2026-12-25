@@ -95,8 +95,11 @@ export function recordTargetSuccess(provider, model, { latencyMs = null, tokenUs
 }
 
 export function recordTargetFailure(provider, model, error, { latencyMs = null } = {}) {
-  const entry = getOrCreate(provider, model);
   const code = error?.code || AI_ERROR_CODES.UPSTREAM_ERROR;
+  if (code === AI_ERROR_CODES.CANCELLED || error?.isCancelled === true) {
+    return;
+  }
+  const entry = getOrCreate(provider, model);
   const now = Date.now();
   entry.last_error_at = new Date(now).toISOString();
   entry.last_error = redactSecrets(error?.message || 'Provider error').slice(0, 300);

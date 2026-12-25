@@ -7,7 +7,9 @@ import { asyncHandler, conflict, notFound } from '../utils/errors.js';
 import {
   AI_ERROR_CODES,
   AiServiceError,
+  assertNotAborted,
   getAiStatus,
+  isAbortError,
   isAiConfigured,
   probeAiProviders,
   redactSecrets,
@@ -40,10 +42,20 @@ const sendMessageSchema = z.object({
   message: z.string().trim().min(1).max(4000),
   client_request_id: z.string().trim().min(4).max(100).regex(/^[a-zA-Z0-9_-]+$/).optional(),
 }).strict();
+const cancelMessageSchema = z.object({
+  client_request_id: z.string().trim().min(4).max(100).regex(/^[a-zA-Z0-9_-]+$/),
+}).strict();
 const applyWidgetSchema = z.object({
   widget_key: z.string().trim().min(1).max(40),
   visible: z.boolean(),
 }).strict();
+
+// Tracks in-flight AI generations per user+requestId so explicit cancel calls can abort immediately.
+const activeAiRequests = new Map();
+
+function activeRequestKey(userId, clientRequestId) {
+  return `${String(userId)}:${String(clientRequestId)}`;
+}
 
 function parseJson(value, fallback = null) {
   if (value == null) return fallback;
@@ -338,6 +350,24 @@ router.delete(
 );
 
 router.post(
+  '/conversations/:id/cancel',
+  validate(cancelMessageSchema),
+  asyncHandler(async (req, res) => {
+    const conversationId = idSchema.parse(req.params.id);
+    await loadOwnedConversation(req.user.id, conversationId);
+    const key = activeRequestKey(req.user.id, req.body.client_request_id);
+    const entry = activeAiRequests.get(key);
+    if (!entry || entry.conversationId !== conversationId) {
+      return res.json({ cancelled: false, reason: 'not_active' });
+    }
+    if (!entry.controller.signal.aborted) {
+      entry.controller.abort();
+    }
+    return res.json({ cancelled: true });
+  })
+);
+
+router.post(
   '/conversations/:id/messages',
   validate(sendMessageSchema),
   asyncHandler(async (req, res) => {
@@ -411,6 +441,18 @@ router.post(
       );
     }
 
+    const requestController = new AbortController();
+    const requestKey = clientRequestId ? activeRequestKey(req.user.id, clientRequestId) : null;
+    if (requestKey) {
+      activeAiRequests.set(requestKey, { controller: requestController, conversationId });
+    }
+    const onClientClose = () => {
+      if (!res.writableEnded && !requestController.signal.aborted) {
+        requestController.abort();
+      }
+    };
+    res.on('close', onClientClose);
+
     const toolActions = [];
     const pendingConfirmations = [];
     const collectedLinks = [];
@@ -420,6 +462,7 @@ router.post(
     let assistantReplyText = '';
     try {
       const snapshot = await buildUserContextSnapshot(req.user);
+      assertNotAborted(requestController.signal);
       const systemInstruction = buildSystemInstruction(snapshot);
       const toolDeclarations = getToolDeclarations();
 
@@ -428,7 +471,9 @@ router.post(
         historyMessages,
         userMessage: message,
         toolDeclarations,
+        signal: requestController.signal,
         executeTool: async (toolName, args) => {
+          assertNotAborted(requestController.signal);
           const outcome = await executeToolCall({
             toolName,
             rawArgs: args,
@@ -457,14 +502,54 @@ router.post(
           };
         },
       });
+      assertNotAborted(requestController.signal);
       assistantReplyText = aiResult.text;
       aiMeta = aiResult;
     } catch (err) {
+      const cancelled = requestController.signal.aborted || isAbortError(err);
+      const links = dedupeLinks(collectedLinks);
+
+      if (cancelled) {
+        let assistantMsgRow = null;
+        if (toolActions.length > 0) {
+          const msgId = await insertAssistantMessage({
+            conversationId,
+            userId: req.user.id,
+            content: 'Generation was cancelled. The actions listed below had already run before cancellation.',
+            toolActions,
+            links,
+          });
+          await pool.execute(
+            'UPDATE ai_conversations SET updated_at = UTC_TIMESTAMP() WHERE id = ? AND user_id = ?',
+            [conversationId, req.user.id]
+          ).catch(() => {});
+          const [loaded] = await query('SELECT * FROM ai_messages WHERE id = ? AND user_id = ? LIMIT 1', [msgId, req.user.id]);
+          assistantMsgRow = loaded ? serializeMessage(loaded) : null;
+        } else {
+          await pool.execute(
+            'DELETE FROM ai_messages WHERE id = ? AND user_id = ?',
+            [userMessageId, req.user.id]
+          ).catch(() => {});
+        }
+        if (res.writableEnded || res.destroyed) return;
+        return res.status(499).json({
+          cancelled: true,
+          error: {
+            code: AI_ERROR_CODES.CANCELLED,
+            message: 'AI request was cancelled.',
+            retryable: false,
+          },
+          assistant_message: assistantMsgRow,
+          tool_actions: toolActions,
+          pending_confirmations: pendingConfirmations,
+          mutated_paths: [...mutatedPathsSet],
+        });
+      }
+
       const isAiErr = err instanceof AiServiceError;
       const status = isAiErr ? err.status : 502;
       const code = isAiErr ? err.code : AI_ERROR_CODES.UPSTREAM_ERROR;
       const errMessage = redactSecrets(err?.message || 'Havico AI encountered an error processing your request.');
-      const links = dedupeLinks(collectedLinks);
       const currentStatus = getAiStatus();
       // Keep an honest assistant note if any tools already executed so completed actions are never lost;
       // otherwise remove the orphaned user row so retries keep conversation history clean.
@@ -491,6 +576,7 @@ router.post(
           [userMessageId, req.user.id]
         ).catch(() => {});
       }
+      if (res.writableEnded || res.destroyed) return;
       return res.status(status).json({
         error: {
           code,
@@ -506,6 +592,21 @@ router.post(
         attempted_providers: Array.isArray(err?.attempted) ? err.attempted : [],
         provider_status: currentStatus,
       });
+    } finally {
+      res.off('close', onClientClose);
+      if (requestKey && activeAiRequests.get(requestKey)?.controller === requestController) {
+        activeAiRequests.delete(requestKey);
+      }
+    }
+
+    if (requestController.signal.aborted || res.writableEnded || res.destroyed) {
+      if (toolActions.length === 0) {
+        await pool.execute(
+          'DELETE FROM ai_messages WHERE id = ? AND user_id = ?',
+          [userMessageId, req.user.id]
+        ).catch(() => {});
+      }
+      return;
     }
 
     const links = dedupeLinks(collectedLinks);
@@ -531,6 +632,7 @@ router.post(
     );
     const updatedConv = await loadOwnedConversation(req.user.id, conversationId);
 
+    if (res.writableEnded || res.destroyed) return;
     res.json({
       conversation: serializeConversation(updatedConv),
       user_message: serializeMessage(userMessageRow),

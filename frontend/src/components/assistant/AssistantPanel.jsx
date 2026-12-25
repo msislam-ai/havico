@@ -12,6 +12,7 @@ import {
   Send,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -46,6 +47,7 @@ export default function AssistantPanel() {
   const [loadingInsights, setLoadingInsights] = useState(false);
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [sending, setSending] = useState(false);
+  const [requestPhase, setRequestPhase] = useState('idle'); // idle | thinking | generating | completed | cancelled | error
   const [sendingPhase, setSendingPhase] = useState('thinking');
   const [resolvingId, setResolvingId] = useState(null);
   const [applyingWidget, setApplyingWidget] = useState(null);
@@ -54,6 +56,14 @@ export default function AssistantPanel() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
   const endRef = useRef(null);
+  const inputRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const activeRequestIdRef = useRef(null);
+  const activeConversationIdRef = useRef(null);
+  const activePromptRef = useRef('');
+  const activePromptWasTypedRef = useRef(false);
+  const cancelledRequestIdsRef = useRef(new Set());
+  const phaseTimerRef = useRef(null);
 
   const scrollToBottom = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -134,9 +144,75 @@ export default function AssistantPanel() {
     }
   }, [loadConversation]);
 
+  const clearPhaseTimer = useCallback(() => {
+    if (phaseTimerRef.current) {
+      window.clearTimeout(phaseTimerRef.current);
+      phaseTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelGeneration = useCallback(({ restorePrompt = true, showNotice = true } = {}) => {
+    const controller = abortControllerRef.current;
+    const reqId = activeRequestIdRef.current;
+    const convId = activeConversationIdRef.current;
+    const promptText = activePromptRef.current;
+    const wasTyped = activePromptWasTypedRef.current;
+
+    if (!controller && !reqId) return;
+
+    clearPhaseTimer();
+    if (reqId) {
+      cancelledRequestIdsRef.current.add(reqId);
+    }
+    abortControllerRef.current = null;
+    activeRequestIdRef.current = null;
+    activeConversationIdRef.current = null;
+    activePromptRef.current = '';
+    activePromptWasTypedRef.current = false;
+
+    if (controller && !controller.signal.aborted) {
+      controller.abort();
+    }
+
+    setSending(false);
+    setSendingPhase('thinking');
+    setRequestPhase(showNotice ? 'cancelled' : 'idle');
+    setErrorBanner(null);
+    setLastFailedPrompt(null);
+    setMessages((prev) => prev.filter((m) => !String(m.id).startsWith('temp-')));
+
+    if (restorePrompt && wasTyped && promptText) {
+      setInput((prev) => (prev.trim() ? prev : promptText));
+    }
+
+    if (convId && reqId) {
+      api.post(`/assistant/conversations/${convId}/cancel`, { client_request_id: reqId }).catch(() => {});
+    }
+    if (restorePrompt) {
+      window.requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [clearPhaseTimer]);
+
   useEffect(() => {
     refreshBoot();
   }, [refreshBoot]);
+
+  useEffect(() => {
+    return () => {
+      clearPhaseTimer();
+      const controller = abortControllerRef.current;
+      const reqId = activeRequestIdRef.current;
+      const convId = activeConversationIdRef.current;
+      if (reqId) cancelledRequestIdsRef.current.add(reqId);
+      if (controller && !controller.signal.aborted) controller.abort();
+      if (convId && reqId) {
+        api.post(`/assistant/conversations/${convId}/cancel`, { client_request_id: reqId }).catch(() => {});
+      }
+      abortControllerRef.current = null;
+      activeRequestIdRef.current = null;
+      activeConversationIdRef.current = null;
+    };
+  }, [clearPhaseTimer]);
 
   useEffect(() => {
     if (tab === 'insights' && !insights && !loadingInsights) {
@@ -145,6 +221,9 @@ export default function AssistantPanel() {
   }, [tab, insights, loadingInsights, loadInsights]);
 
   const selectConversation = async (id) => {
+    if (sending) {
+      cancelGeneration({ restorePrompt: false, showNotice: false });
+    }
     setTab('chat');
     setHistoryOpen(false);
     setActiveId(id);
@@ -152,6 +231,9 @@ export default function AssistantPanel() {
   };
 
   const createConversation = async () => {
+    if (sending) {
+      cancelGeneration({ restorePrompt: false, showNotice: false });
+    }
     setTab('chat');
     setHistoryOpen(false);
     setErrorBanner(null);
@@ -161,6 +243,7 @@ export default function AssistantPanel() {
       setActiveId(conversation.id);
       setMessages([]);
       setConfirmations([]);
+      setRequestPhase('idle');
       return conversation.id;
     } catch (err) {
       toast.error(err.message);
@@ -170,6 +253,9 @@ export default function AssistantPanel() {
 
   const deleteConversation = async (event, id) => {
     event.stopPropagation();
+    if (activeConversationIdRef.current === id) {
+      cancelGeneration({ restorePrompt: false, showNotice: false });
+    }
     try {
       await api.delete(`/assistant/conversations/${id}`);
       setConversations((prev) => prev.filter((c) => c.id !== id));
@@ -177,6 +263,7 @@ export default function AssistantPanel() {
         setActiveId(null);
         setMessages([]);
         setConfirmations([]);
+        setRequestPhase('idle');
       }
     } catch (err) {
       toast.error(err.message);
@@ -185,31 +272,66 @@ export default function AssistantPanel() {
 
   const sendMessage = async (textOverride) => {
     const text = (textOverride ?? input).trim();
-    if (!text || sending) return;
+    if (!text || sending || abortControllerRef.current) return;
     if (status && !status.configured) {
       setErrorBanner(status.setup_message || 'No free AI provider is configured on the server.');
       return;
     }
 
+    const reqId = makeRequestId();
+    const controller = new AbortController();
+    const tempId = `temp-${reqId}`;
+    abortControllerRef.current = controller;
+    activeRequestIdRef.current = reqId;
+    activeConversationIdRef.current = activeId;
+    activePromptRef.current = text;
+    activePromptWasTypedRef.current = textOverride === undefined;
+
     setSending(true);
     setSendingPhase('thinking');
+    setRequestPhase('thinking');
     setErrorBanner(null);
     setLastFailedPrompt(null);
+
+    clearPhaseTimer();
+    phaseTimerRef.current = window.setTimeout(() => {
+      if (activeRequestIdRef.current === reqId && !controller.signal.aborted) {
+        setRequestPhase('generating');
+      }
+    }, 1400);
+
+    const isStaleOrCancelled = () =>
+      controller.signal.aborted ||
+      cancelledRequestIdsRef.current.has(reqId) ||
+      activeRequestIdRef.current !== reqId;
+
     let conversationId = activeId;
     try {
       if (!conversationId) {
-        conversationId = await createConversation();
+        const created = await api.post('/assistant/conversations', {}, { signal: controller.signal });
+        if (isStaleOrCancelled()) return;
+        conversationId = created.conversation?.id;
         if (!conversationId) return;
+        setConversations((prev) => [created.conversation, ...prev]);
+        setActiveId(conversationId);
+        activeConversationIdRef.current = conversationId;
       }
+      if (isStaleOrCancelled()) return;
+
       if (textOverride === undefined) setInput('');
-      const tempId = `temp-${Date.now()}`;
       setMessages((prev) => [...prev, { id: tempId, role: 'user', content: text, tool_actions: [], links: [] }]);
       scrollToBottom();
 
-      const data = await api.post(`/assistant/conversations/${conversationId}/messages`, {
-        message: text,
-        client_request_id: makeRequestId(),
-      });
+      const data = await api.post(
+        `/assistant/conversations/${conversationId}/messages`,
+        {
+          message: text,
+          client_request_id: reqId,
+        },
+        { signal: controller.signal }
+      );
+
+      if (isStaleOrCancelled()) return;
 
       if (data.provider_status) {
         setStatus(data.provider_status);
@@ -244,19 +366,23 @@ export default function AssistantPanel() {
         notifyDataChanged(data.mutated_paths);
         setInsights(null);
       }
+      setRequestPhase('completed');
       scrollToBottom();
     } catch (err) {
+      if (isStaleOrCancelled() || err?.aborted || err?.code === 'ABORTED' || err?.code === 'AI_CANCELLED') {
+        return;
+      }
       const payload = err?.details || err?.body || null;
       if (payload?.provider_status) {
         setStatus(payload.provider_status);
       }
       if (payload?.assistant_message) {
         setMessages((prev) => [
-          ...prev.filter((m) => !String(m.id).startsWith('temp-')),
+          ...prev.filter((m) => m.id !== tempId),
           payload.assistant_message,
         ]);
       } else {
-        setMessages((prev) => prev.filter((m) => !String(m.id).startsWith('temp-')));
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
       }
       if (payload?.pending_confirmations?.length) {
         setConfirmations((prev) => [...payload.pending_confirmations, ...prev]);
@@ -265,11 +391,21 @@ export default function AssistantPanel() {
         notifyDataChanged(payload.mutated_paths);
         setInsights(null);
       }
+      setRequestPhase('error');
       setErrorBanner(err.message);
       setLastFailedPrompt(text);
       if (textOverride === undefined) setInput(text);
     } finally {
-      setSending(false);
+      clearPhaseTimer();
+      if (activeRequestIdRef.current === reqId) {
+        abortControllerRef.current = null;
+        activeRequestIdRef.current = null;
+        activeConversationIdRef.current = null;
+        activePromptRef.current = '';
+        activePromptWasTypedRef.current = false;
+        setSending(false);
+        setSendingPhase('thinking');
+      }
     }
   };
 
@@ -719,10 +855,14 @@ export default function AssistantPanel() {
                   </div>
                 ))}
 
-                {sending && (
-                  <div className="hv-ai-loading">
+                {(requestPhase === 'thinking' || requestPhase === 'generating') && (
+                  <div className="hv-ai-loading" role="status" aria-live="polite">
                     <Loader2 size={15} className="hv-spin" aria-hidden />
-                    Thinking and checking your Havico data…
+                    <span>
+                      {requestPhase === 'generating'
+                        ? 'Generating response…'
+                        : 'Thinking and checking your Havico data…'}
+                    </span>
                   </div>
                 )}
                 <div ref={endRef} />
@@ -731,6 +871,7 @@ export default function AssistantPanel() {
               <div className="hv-ai-composer">
                 <div className="hv-ai-composer__row">
                   <textarea
+                    ref={inputRef}
                     className="hv-ai-composer__input"
                     rows={1}
                     placeholder={
@@ -740,21 +881,41 @@ export default function AssistantPanel() {
                     }
                     value={input}
                     disabled={sending || Boolean(status && !status.configured)}
-                    onChange={(e) => setInput(e.target.value)}
+                    onChange={(e) => {
+                      setInput(e.target.value);
+                      if (requestPhase === 'cancelled') setRequestPhase('idle');
+                    }}
                     onKeyDown={handleKeyDown}
                     aria-label="Message Havico AI"
                   />
-                  <Button
-                    variant="primary"
-                    icon={Send}
-                    disabled={sending || !input.trim() || Boolean(status && !status.configured)}
-                    onClick={() => sendMessage()}
-                  >
-                    Send
-                  </Button>
+                  {requestPhase === 'thinking' || requestPhase === 'generating' ? (
+                    <button
+                      type="button"
+                      className="hv-ai-stop-btn"
+                      onClick={() => cancelGeneration()}
+                      title="Stop generating"
+                      aria-label="Stop generating"
+                    >
+                      <Square size={14} fill="currentColor" aria-hidden />
+                      <span>Stop</span>
+                    </button>
+                  ) : (
+                    <Button
+                      variant="primary"
+                      icon={Send}
+                      disabled={sending || !input.trim() || Boolean(status && !status.configured)}
+                      onClick={() => sendMessage()}
+                    >
+                      Send
+                    </Button>
+                  )}
                 </div>
                 <div className="hv-ai-composer__hint">
-                  <span>Enter to send · Shift+Enter for a new line</span>
+                  <span>
+                    {requestPhase === 'cancelled'
+                      ? 'Generation stopped.'
+                      : 'Enter to send · Shift+Enter for a new line'}
+                  </span>
                   <span>All actions are scoped to your account</span>
                 </div>
               </div>

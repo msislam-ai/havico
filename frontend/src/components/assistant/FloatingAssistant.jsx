@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Send,
   ShieldAlert,
+  Square,
   X,
   XCircle,
 } from 'lucide-react';
@@ -47,6 +48,7 @@ export default function FloatingAssistant() {
   const [confirmations, setConfirmations] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [requestPhase, setRequestPhase] = useState('idle'); // idle | thinking | generating | completed | cancelled | error
   const [resolvingId, setResolvingId] = useState(null);
   const [errorBanner, setErrorBanner] = useState(null);
   const [lastFailedPrompt, setLastFailedPrompt] = useState(null);
@@ -57,6 +59,13 @@ export default function FloatingAssistant() {
   const endRef = useRef(null);
   const inputRef = useRef(null);
   const closeTimerRef = useRef(null);
+  const phaseTimerRef = useRef(null);
+  const abortControllerRef = useRef(null);
+  const activeRequestIdRef = useRef(null);
+  const activeConversationIdRef = useRef(null);
+  const activePromptRef = useRef('');
+  const activePromptWasTypedRef = useRef(false);
+  const cancelledRequestIdsRef = useRef(new Set());
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 767px)');
@@ -66,11 +75,72 @@ export default function FloatingAssistant() {
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
+  const clearPhaseTimer = useCallback(() => {
+    if (phaseTimerRef.current) {
+      window.clearTimeout(phaseTimerRef.current);
+      phaseTimerRef.current = null;
+    }
+  }, []);
+
+  const cancelGeneration = useCallback(({ restorePrompt = true, showNotice = true } = {}) => {
+    const controller = abortControllerRef.current;
+    const reqId = activeRequestIdRef.current;
+    const convId = activeConversationIdRef.current;
+    const promptText = activePromptRef.current;
+    const wasTyped = activePromptWasTypedRef.current;
+
+    if (!controller && !reqId) return;
+
+    clearPhaseTimer();
+    if (reqId) {
+      cancelledRequestIdsRef.current.add(reqId);
+    }
+    abortControllerRef.current = null;
+    activeRequestIdRef.current = null;
+    activeConversationIdRef.current = null;
+    activePromptRef.current = '';
+    activePromptWasTypedRef.current = false;
+
+    if (controller && !controller.signal.aborted) {
+      controller.abort();
+    }
+
+    setSending(false);
+    setRequestPhase(showNotice ? 'cancelled' : 'idle');
+    setErrorBanner(null);
+    setLastFailedPrompt(null);
+    setMessages((prev) => prev.filter((m) => !String(m.id).startsWith('temp-')));
+
+    if (restorePrompt && wasTyped && promptText) {
+      setInput((prev) => (prev.trim() ? prev : promptText));
+      window.requestAnimationFrame(() => resizeInput(inputRef.current));
+    }
+
+    if (convId && reqId) {
+      api.post(`/assistant/conversations/${convId}/cancel`, { client_request_id: reqId }).catch(() => {});
+    }
+    if (restorePrompt) {
+      window.requestAnimationFrame(() => inputRef.current?.focus());
+    }
+  }, [clearPhaseTimer]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     return () => {
       if (closeTimerRef.current) window.clearTimeout(closeTimerRef.current);
+      clearPhaseTimer();
+      const controller = abortControllerRef.current;
+      const reqId = activeRequestIdRef.current;
+      const convId = activeConversationIdRef.current;
+      if (reqId) cancelledRequestIdsRef.current.add(reqId);
+      if (controller && !controller.signal.aborted) controller.abort();
+      if (convId && reqId) {
+        api.post(`/assistant/conversations/${convId}/cancel`, { client_request_id: reqId }).catch(() => {});
+      }
+      abortControllerRef.current = null;
+      activeRequestIdRef.current = null;
+      activeConversationIdRef.current = null;
     };
-  }, []);
+  }, [clearPhaseTimer]);
 
   const scrollToBottom = useCallback(() => {
     window.requestAnimationFrame(() => {
@@ -160,7 +230,9 @@ export default function FloatingAssistant() {
   }, [open, closePanel]);
 
   const startNewChat = async () => {
-    if (sending) return;
+    if (sending) {
+      cancelGeneration({ restorePrompt: false, showNotice: false });
+    }
     setErrorBanner(null);
     setLastFailedPrompt(null);
     try {
@@ -168,34 +240,59 @@ export default function FloatingAssistant() {
       setConversationId(conversation.id);
       setMessages([]);
       setConfirmations([]);
+      setRequestPhase('idle');
       inputRef.current?.focus();
     } catch (err) {
       setErrorBanner(err.message || 'Could not start a new conversation.');
     }
   };
 
-  const ensureConversation = async () => {
-    if (conversationId) return conversationId;
-    const { conversation } = await api.post('/assistant/conversations', {});
-    setConversationId(conversation.id);
-    return conversation.id;
-  };
-
   const sendMessage = async (textOverride) => {
     const text = (textOverride ?? input).trim();
-    if (!text || sending) return;
+    if (!text || sending || abortControllerRef.current) return;
     if (status && !status.configured) {
       setErrorBanner(status.setup_message || 'No free AI provider is configured on the server.');
       return;
     }
 
+    const reqId = makeRequestId();
+    const controller = new AbortController();
+    const tempId = `temp-${reqId}`;
+    abortControllerRef.current = controller;
+    activeRequestIdRef.current = reqId;
+    activeConversationIdRef.current = conversationId;
+    activePromptRef.current = text;
+    activePromptWasTypedRef.current = textOverride === undefined;
+
     setSending(true);
+    setRequestPhase('thinking');
     setErrorBanner(null);
     setLastFailedPrompt(null);
-    const tempId = `temp-${Date.now()}`;
+
+    clearPhaseTimer();
+    phaseTimerRef.current = window.setTimeout(() => {
+      if (activeRequestIdRef.current === reqId && !controller.signal.aborted) {
+        setRequestPhase('generating');
+      }
+    }, 1400);
+
+    const isStaleOrCancelled = () =>
+      controller.signal.aborted ||
+      cancelledRequestIdsRef.current.has(reqId) ||
+      activeRequestIdRef.current !== reqId;
 
     try {
-      const targetId = await ensureConversation();
+      let targetId = conversationId;
+      if (!targetId) {
+        const created = await api.post('/assistant/conversations', {}, { signal: controller.signal });
+        if (isStaleOrCancelled()) return;
+        targetId = created.conversation?.id;
+        if (!targetId) return;
+        setConversationId(targetId);
+        activeConversationIdRef.current = targetId;
+      }
+      if (isStaleOrCancelled()) return;
+
       if (textOverride === undefined) {
         setInput('');
         if (inputRef.current) inputRef.current.style.height = 'auto';
@@ -207,10 +304,16 @@ export default function FloatingAssistant() {
       ]);
       scrollToBottom();
 
-      const data = await api.post(`/assistant/conversations/${targetId}/messages`, {
-        message: text,
-        client_request_id: makeRequestId(),
-      });
+      const data = await api.post(
+        `/assistant/conversations/${targetId}/messages`,
+        {
+          message: text,
+          client_request_id: reqId,
+        },
+        { signal: controller.signal }
+      );
+
+      if (isStaleOrCancelled()) return;
 
       if (data.provider_status) {
         setStatus(data.provider_status);
@@ -238,19 +341,23 @@ export default function FloatingAssistant() {
       if (data.mutated_paths?.length) {
         notifyDataChanged(data.mutated_paths);
       }
+      setRequestPhase('completed');
       scrollToBottom();
     } catch (err) {
+      if (isStaleOrCancelled() || err?.aborted || err?.code === 'ABORTED' || err?.code === 'AI_CANCELLED') {
+        return;
+      }
       const payload = err?.details || err?.body || null;
       if (payload?.provider_status) {
         setStatus(payload.provider_status);
       }
       if (payload?.assistant_message) {
         setMessages((prev) => [
-          ...prev.filter((m) => !String(m.id).startsWith('temp-')),
+          ...prev.filter((m) => m.id !== tempId),
           payload.assistant_message,
         ]);
       } else {
-        setMessages((prev) => prev.filter((m) => !String(m.id).startsWith('temp-')));
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
       }
       if (payload?.pending_confirmations?.length) {
         setConfirmations((prev) => [...payload.pending_confirmations, ...prev]);
@@ -258,11 +365,20 @@ export default function FloatingAssistant() {
       if (payload?.mutated_paths?.length) {
         notifyDataChanged(payload.mutated_paths);
       }
+      setRequestPhase('error');
       setErrorBanner(err.message || 'Unable to complete request.');
       setLastFailedPrompt(text);
       if (textOverride === undefined) setInput(text);
     } finally {
-      setSending(false);
+      clearPhaseTimer();
+      if (activeRequestIdRef.current === reqId) {
+        abortControllerRef.current = null;
+        activeRequestIdRef.current = null;
+        activeConversationIdRef.current = null;
+        activePromptRef.current = '';
+        activePromptWasTypedRef.current = false;
+        setSending(false);
+      }
     }
   };
 
@@ -301,8 +417,9 @@ export default function FloatingAssistant() {
   };
 
   const pendingConfirmations = confirmations.filter((c) => c.status === 'pending');
-  const statusText = sending
-    ? 'Thinking…'
+  const isBusy = requestPhase === 'thinking' || requestPhase === 'generating';
+  const statusText = isBusy
+    ? (requestPhase === 'generating' ? 'Generating…' : 'Thinking…')
     : status
       ? status.overall_label || (status.configured ? 'Ready' : 'Setup needed')
       : 'Personal AI assistant';
@@ -331,7 +448,6 @@ export default function FloatingAssistant() {
                 type="button"
                 className="hv-fab-icon-btn"
                 onClick={startNewChat}
-                disabled={sending}
                 aria-label="New conversation"
                 title="New conversation"
               >
@@ -514,8 +630,8 @@ export default function FloatingAssistant() {
               </div>
             ))}
 
-            {sending && (
-              <div className="hv-fab-typing" role="status" aria-label="Havico AI is typing">
+            {isBusy && (
+              <div className="hv-fab-typing" role="status" aria-label={requestPhase === 'generating' ? 'Havico AI is generating' : 'Havico AI is thinking'}>
                 <span />
                 <span />
                 <span />
@@ -540,24 +656,41 @@ export default function FloatingAssistant() {
                 disabled={composerDisabled}
                 onChange={(e) => {
                   setInput(e.target.value);
+                  if (requestPhase === 'cancelled') setRequestPhase('idle');
                   resizeInput(e.target);
                 }}
                 onKeyDown={handleKeyDown}
                 aria-label="Message Havico AI"
               />
-              <button
-                type="button"
-                className="hv-fab-send-btn"
-                disabled={composerDisabled || !input.trim()}
-                onClick={() => sendMessage()}
-                aria-label="Send message"
-                title="Send message"
-              >
-                <Send size={15} aria-hidden />
-              </button>
+              {isBusy ? (
+                <button
+                  type="button"
+                  className="hv-fab-stop-btn"
+                  onClick={() => cancelGeneration()}
+                  aria-label="Stop generating"
+                  title="Stop generating"
+                >
+                  <Square size={12} fill="currentColor" aria-hidden />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="hv-fab-send-btn"
+                  disabled={composerDisabled || !input.trim()}
+                  onClick={() => sendMessage()}
+                  aria-label="Send message"
+                  title="Send message"
+                >
+                  <Send size={15} aria-hidden />
+                </button>
+              )}
             </div>
             <div className="hv-fab-composer__hint">
-              <span>Enter to send · Shift+Enter for new line</span>
+              <span>
+                {requestPhase === 'cancelled'
+                  ? 'Generation stopped.'
+                  : 'Enter to send · Shift+Enter for new line'}
+              </span>
             </div>
           </div>
         </section>

@@ -15,6 +15,7 @@ export const AI_ERROR_CODES = Object.freeze({
   FREE_ONLY_BLOCKED: 'AI_FREE_ONLY_BLOCKED',
   ALL_UNAVAILABLE: 'AI_ALL_PROVIDERS_UNAVAILABLE',
   UPSTREAM_ERROR: 'AI_UPSTREAM_ERROR',
+  CANCELLED: 'AI_CANCELLED',
 });
 
 // Paid-only Gemini models that MUST NEVER run when FREE_ONLY mode is active.
@@ -252,6 +253,32 @@ export function extractErrorMessageFromBody(body) {
   return redactSecrets(text).slice(0, 360);
 }
 
+export function isAbortError(err) {
+  if (!err) return false;
+  if (err.code === AI_ERROR_CODES.CANCELLED || err.isCancelled === true) return true;
+  if (err.name === 'AbortError' || err.name === 'APIUserAbortError') return true;
+  return false;
+}
+
+export function createCancelledError({ provider = null, model = null, message = 'AI request was cancelled.' } = {}) {
+  const err = new AiServiceError(message, {
+    status: 499,
+    code: AI_ERROR_CODES.CANCELLED,
+    retryable: false,
+    fallbackEligible: false,
+    provider,
+    model,
+  });
+  err.isCancelled = true;
+  return err;
+}
+
+export function assertNotAborted(signal, { provider = null, model = null } = {}) {
+  if (signal?.aborted) {
+    throw createCancelledError({ provider, model });
+  }
+}
+
 export function classifyUpstreamError({
   provider,
   model,
@@ -259,8 +286,12 @@ export function classifyUpstreamError({
   httpStatus = 0,
   detail = '',
   retryAfterMs = null,
+  signal = null,
 }) {
   if (err instanceof AiServiceError) return err;
+  if (signal?.aborted || err?.isCancelled === true || err?.code === AI_ERROR_CODES.CANCELLED) {
+    return createCancelledError({ provider, model });
+  }
   const label = provider || 'AI provider';
   const cleanDetail = redactSecrets(detail || '')
     .replace(/API error occurred:\s*\{\s*"httpMeta"\s*:\s*\{[\s\S]*\}\s*\}\s*$/i, '')
@@ -410,22 +441,63 @@ export function classifyUpstreamError({
   });
 }
 
-export function withTimeout(promiseFactory, timeoutMs, label = 'AI provider') {
+export function withTimeout(promiseFactory, timeoutMs, label = 'AI provider', externalSignal = null) {
+  if (externalSignal?.aborted) {
+    return Promise.reject(createCancelledError({ message: `${label} request was cancelled.` }));
+  }
+
   const controller = new AbortController();
   let timer;
-  const timeoutPromise = new Promise((_, reject) => {
+  let onExternalAbort = null;
+
+  const cancelPromise = new Promise((_, reject) => {
     timer = setTimeout(() => {
-      controller.abort();
       const err = new Error(`${label} request timed out after ${timeoutMs}ms`);
       err.name = 'TimeoutError';
+      controller.abort(err);
       reject(err);
     }, timeoutMs);
+
+    if (externalSignal) {
+      onExternalAbort = () => {
+        const err = createCancelledError({ message: `${label} request was cancelled.` });
+        controller.abort(err);
+        reject(err);
+      };
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
   });
+
   return Promise.race([
-    promiseFactory(controller.signal),
-    timeoutPromise,
+    Promise.resolve().then(() => promiseFactory(controller.signal)),
+    cancelPromise,
   ]).finally(() => {
     clearTimeout(timer);
+    if (externalSignal && onExternalAbort) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  });
+}
+
+export function abortableDelay(ms, signal = null) {
+  if (signal?.aborted) {
+    return Promise.reject(createCancelledError());
+  }
+  if (!Number.isFinite(ms) || ms <= 0) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(createCancelledError());
+    };
+    const timer = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
   });
 }
 

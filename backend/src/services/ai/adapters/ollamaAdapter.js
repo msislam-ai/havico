@@ -1,7 +1,9 @@
 import {
   AI_ERROR_CODES,
   AiServiceError,
+  assertNotAborted,
   classifyUpstreamError,
+  createCancelledError,
   emptyObjectSchemaIfNeeded,
   extractErrorMessageFromBody,
   normalizeCanonicalHistory,
@@ -166,8 +168,10 @@ export async function runOllamaConversation({
   maxSteps = 8,
   timeoutMs = 60000,
   maxOutputTokens = 4096,
+  signal = null,
   fetchImpl = fetch,
 }) {
+  assertNotAborted(signal, { provider: 'ollama', model });
   const cfg = getOllamaConfig();
   if (!cfg.configured) {
     throw new AiServiceError(cfg.urlError || 'Ollama is not configured (OLLAMA_BASE_URL and OLLAMA_MODEL required).', {
@@ -190,6 +194,8 @@ export async function runOllamaConversation({
   let usageTotal = null;
 
   for (let step = 0; step < maxSteps; step++) {
+    assertNotAborted(signal, { provider: 'ollama', model });
+
     const body = {
       model,
       stream: false,
@@ -206,26 +212,38 @@ export async function runOllamaConversation({
     let response;
     let payloadText = '';
     try {
-      response = await withTimeout(
-        (signal) => fetchImpl(`${cfg.baseUrl}/api/chat`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal,
-        }),
+      const fetchResult = await withTimeout(
+        async (combinedSignal) => {
+          const res = await fetchImpl(`${cfg.baseUrl}/api/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+            signal: combinedSignal,
+          });
+          const text = await res.text();
+          return { res, text };
+        },
         timeoutMs,
-        'Ollama'
+        'Ollama',
+        signal
       );
-      payloadText = await response.text();
+      response = fetchResult.res;
+      payloadText = fetchResult.text;
     } catch (err) {
+      if (signal?.aborted || err?.code === AI_ERROR_CODES.CANCELLED || err?.isCancelled === true) {
+        throw createCancelledError({ provider: 'ollama', model });
+      }
       throw classifyUpstreamError({
         provider: 'ollama',
         model,
         err,
         httpStatus: 0,
         detail: err?.message || 'Ensure Ollama is reachable from the backend server.',
+        signal,
       });
     }
+
+    assertNotAborted(signal, { provider: 'ollama', model });
 
     let data = null;
     try {
@@ -277,14 +295,16 @@ export async function runOllamaConversation({
     });
 
     for (const tc of toolCalls) {
+      assertNotAborted(signal, { provider: 'ollama', model });
       const fnName = tc.function.name;
       const parsedArgs = safeJsonParseArgs(tc.function.arguments);
       let outcome;
       if (!parsedArgs.ok) {
         outcome = { status: 'error', error: parsedArgs.error, code: AI_ERROR_CODES.INVALID_TOOL_ARGS };
       } else {
-        outcome = await executeTool(fnName, parsedArgs.value, { callId: `ollama_${fnName}_${step}` });
+        outcome = await executeTool(fnName, parsedArgs.value, { callId: `ollama_${fnName}_${step}`, signal });
       }
+      assertNotAborted(signal, { provider: 'ollama', model });
       messages.push({
         role: 'tool',
         tool_name: fnName,

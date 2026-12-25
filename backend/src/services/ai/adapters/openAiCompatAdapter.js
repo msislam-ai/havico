@@ -2,7 +2,9 @@ import {
   AI_ERROR_CODES,
   AiServiceError,
   FREE_GROQ_MODELS,
+  assertNotAborted,
   classifyUpstreamError,
+  createCancelledError,
   dedupeStrings,
   emptyObjectSchemaIfNeeded,
   extractErrorMessageFromBody,
@@ -108,8 +110,10 @@ export async function runOpenAiCompatibleConversation({
   maxSteps = 8,
   timeoutMs = 60000,
   maxOutputTokens = 4096,
+  signal = null,
   fetchImpl = fetch,
 }) {
+  assertNotAborted(signal, { provider: providerConfig?.name, model });
   if (!providerConfig?.apiKey) {
     throw new AiServiceError(`${providerConfig?.label || 'Provider'} API key is not configured on the server.`, {
       status: 503,
@@ -126,6 +130,8 @@ export async function runOpenAiCompatibleConversation({
   let actualModel = model;
 
   for (let step = 0; step < maxSteps; step++) {
+    assertNotAborted(signal, { provider: providerConfig.name, model });
+
     const body = {
       model,
       messages,
@@ -140,30 +146,42 @@ export async function runOpenAiCompatibleConversation({
     let response;
     let payloadText = '';
     try {
-      response = await withTimeout(
-        (signal) => fetchImpl(providerConfig.baseUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${providerConfig.apiKey}`,
-            ...(providerConfig.extraHeaders || {}),
-          },
-          body: JSON.stringify(body),
-          signal,
-        }),
+      const fetchResult = await withTimeout(
+        async (combinedSignal) => {
+          const res = await fetchImpl(providerConfig.baseUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${providerConfig.apiKey}`,
+              ...(providerConfig.extraHeaders || {}),
+            },
+            body: JSON.stringify(body),
+            signal: combinedSignal,
+          });
+          const text = await res.text();
+          return { res, text };
+        },
         timeoutMs,
-        providerConfig.label
+        providerConfig.label,
+        signal
       );
-      payloadText = await response.text();
+      response = fetchResult.res;
+      payloadText = fetchResult.text;
     } catch (err) {
+      if (signal?.aborted || err?.code === AI_ERROR_CODES.CANCELLED || err?.isCancelled === true) {
+        throw createCancelledError({ provider: providerConfig.name, model });
+      }
       throw classifyUpstreamError({
         provider: providerConfig.name,
         model,
         err,
         httpStatus: 0,
         detail: err?.message || '',
+        signal,
       });
     }
+
+    assertNotAborted(signal, { provider: providerConfig.name, model });
 
     let data = null;
     try {
@@ -216,6 +234,7 @@ export async function runOpenAiCompatibleConversation({
     });
 
     for (const tc of toolCalls) {
+      assertNotAborted(signal, { provider: providerConfig.name, model });
       const fnName = tc.function.name;
       const callId = tc.id || `call_${fnName}_${step}`;
       const parsedArgs = safeJsonParseArgs(tc.function.arguments);
@@ -223,8 +242,9 @@ export async function runOpenAiCompatibleConversation({
       if (!parsedArgs.ok) {
         outcome = { status: 'error', error: parsedArgs.error, code: AI_ERROR_CODES.INVALID_TOOL_ARGS };
       } else {
-        outcome = await executeTool(fnName, parsedArgs.value, { callId });
+        outcome = await executeTool(fnName, parsedArgs.value, { callId, signal });
       }
+      assertNotAborted(signal, { provider: providerConfig.name, model });
       messages.push({
         role: 'tool',
         tool_call_id: callId,
