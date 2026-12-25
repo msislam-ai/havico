@@ -12,6 +12,7 @@ import {
   NotebookPen,
   Settings,
   ShieldCheck,
+  Sparkles,
   Target,
   Timer,
   Trophy,
@@ -26,6 +27,7 @@ export const NAV_SECTIONS = [
     label: null,
     items: [
       { to: '/dashboard', label: 'Dashboard', shortLabel: 'Home', icon: LayoutDashboard, enabled: true },
+      { to: '/assistant', label: 'Havico AI', shortLabel: 'AI', icon: Sparkles, enabled: true },
     ],
   },
   {
@@ -86,6 +88,7 @@ export const ACCOUNT_ITEMS = [
 
 export const PAGE_TITLES = {
   '/dashboard': 'Dashboard',
+  '/assistant': 'Havico AI',
   '/focus': 'Focus Timer',
   '/tasks': 'Tasks',
   '/planner': 'Smart Daily Planner',

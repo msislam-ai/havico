@@ -57,6 +57,13 @@ function parseOptionalBool(value) {
   return null;
 }
 
+function parseOptionalInt(value, fallback, min, max) {
+  if (value === undefined || value === null || String(value).trim() === '') return fallback;
+  const num = Math.trunc(Number(value));
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
+}
+
 const dbHost = process.env.DB_HOST || '127.0.0.1';
 const explicitSsl = parseOptionalBool(process.env.DB_SSL);
 const autoTidbSsl = /\.tidbcloud\.com$/i.test(dbHost);
@@ -83,6 +90,14 @@ export const env = {
     projectId: process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || readAppletProjectId(),
     serviceAccountPath: process.env.FIREBASE_SERVICE_ACCOUNT_PATH || '',
     serviceAccountJson: process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '',
+  },
+  ai: {
+    provider: String(process.env.AI_PROVIDER || 'auto').trim().toLowerCase() || 'auto',
+    fallbackEnabled: parseOptionalBool(process.env.AI_FALLBACK_ENABLED) ?? true,
+    freeOnly: parseOptionalBool(process.env.AI_FREE_ONLY) ?? true,
+    maxRetries: parseOptionalInt(process.env.AI_MAX_RETRIES, 2, 0, 5),
+    requestTimeoutMs: parseOptionalInt(process.env.AI_REQUEST_TIMEOUT_MS, 60000, 5000, 180000),
+    maxOutputTokens: parseOptionalInt(process.env.AI_MAX_OUTPUT_TOKENS, 4096, 256, 8192),
   },
 };
 

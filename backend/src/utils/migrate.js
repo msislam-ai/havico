@@ -3,11 +3,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
-import { env } from '../config/env.js';
+import { env, resolveSslConfig } from '../config/env.js';
 
 const dir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../migrations');
 
-const conn = await mysql.createConnection({ ...env.db, multipleStatements: true, charset: 'utf8mb4' });
+const conn = await mysql.createConnection({
+  host: env.db.host,
+  port: env.db.port,
+  user: env.db.user,
+  password: env.db.password,
+  database: env.db.database,
+  ssl: resolveSslConfig(env.db),
+  connectTimeout: env.db.connectTimeoutMs,
+  multipleStatements: true,
+  charset: 'utf8mb4',
+});
 try {
   await conn.query(
     `CREATE TABLE IF NOT EXISTS schema_migrations (

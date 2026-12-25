@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import Tasks from './pages/Tasks';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
+import Assistant from './pages/Assistant';
 
 const Focus = lazy(() => import('./pages/Focus'));
 const Habits = lazy(() => import('./pages/Habits'));
@@ -47,6 +48,7 @@ export default function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route path="/dashboard" element={<Dashboard />} />
+          <Route path="/assistant" element={<Assistant />} />
           <Route
             path="/focus"
             element={

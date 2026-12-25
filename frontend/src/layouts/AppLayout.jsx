@@ -9,6 +9,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings,
+  Sparkles,
   Sun,
   User,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ import Drawer from '../components/ui/Drawer';
 import Dropdown from '../components/ui/Dropdown';
 import NotificationBell from '../components/calendar/NotificationBell';
 import GlobalSearch from '../components/GlobalSearch';
+import FloatingAssistant from '../components/assistant/FloatingAssistant';
 
 const initials = (name = '') =>
   name
@@ -240,6 +242,14 @@ export default function AppLayout() {
           <div className="hv-topbar__actions">
             <ActiveFocusChip />
             <GlobalSearch open={searchOpen} onOpen={() => setSearchOpen(true)} onClose={() => setSearchOpen(false)} />
+            <Link
+              to="/assistant"
+              className="hv-btn hv-btn--ghost hv-btn--sm hv-btn--icon"
+              aria-label="Open Havico AI"
+              title="Havico AI"
+            >
+              <Sparkles size={17} aria-hidden />
+            </Link>
             <NotificationBell />
             <Button
               variant="ghost"
@@ -397,6 +407,8 @@ export default function AppLayout() {
           </div>
         </div>
       </Drawer>
+
+      {pathname !== '/assistant' && <FloatingAssistant />}
     </div>
   );
 }

@@ -16,6 +16,6 @@
     "dev": "./frontend/node_modules/.bin/vite build frontend && node backend/src/server.js",
     "start": "node backend/src/server.js",
     "db:check": "node backend/src/scripts/checkDb.js",
-    "lint": "node --check backend/src/server.js && node --check backend/src/app.js && node --check backend/src/config/db.js && node --check backend/src/config/firebase.js && node --check backend/src/middleware/auth.js && node --check backend/src/scripts/checkDb.js"
+    "lint": "node --check backend/src/server.js && node --check backend/src/app.js && node --check backend/src/config/env.js && node --check backend/src/config/db.js && node --check backend/src/config/firebase.js && node --check backend/src/middleware/auth.js && node --check backend/src/scripts/checkDb.js && node --check backend/src/services/aiClient.js && node --check backend/src/services/aiContext.js && node --check backend/src/services/aiTools.js && node --check backend/src/services/aiToolsExtra.js && node --check backend/src/services/ai/types.js && node --check backend/src/services/ai/health.js && node --check backend/src/services/ai/providerManager.js && node --check backend/src/services/ai/adapters/geminiAdapter.js && node --check backend/src/services/ai/adapters/openAiCompatAdapter.js && node --check backend/src/services/ai/adapters/ollamaAdapter.js && node --check backend/src/routes/assistant.js"
   }
 }

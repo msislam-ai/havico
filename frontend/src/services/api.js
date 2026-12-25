@@ -3,13 +3,14 @@ import { auth, firebaseConfigured } from './firebase';
 const BASE = import.meta.env.VITE_API_URL || '/api';
 
 export class ApiError extends Error {
-  constructor(message, { status, code, fields, conflicts, requiresConfirmation } = {}) {
+  constructor(message, { status, code, fields, conflicts, requiresConfirmation, details } = {}) {
     super(message);
     this.status = status;
     this.code = code;
     this.fields = fields;
     this.conflicts = conflicts;
     this.requiresConfirmation = requiresConfirmation;
+    this.details = details;
   }
 }
 
@@ -68,6 +69,17 @@ function emitDataChange(method, path) {
       dataChannel.postMessage(detail);
     } catch {
       /* ignore BroadcastChannel errors in restricted contexts */
+    }
+  }
+}
+
+export function notifyDataChanged(paths = []) {
+  if (!Array.isArray(paths) || paths.length === 0) return;
+  mutationEpoch += 1;
+  inFlightGets.clear();
+  for (const path of paths) {
+    if (typeof path === 'string' && path.startsWith('/')) {
+      emitDataChange('POST', path);
     }
   }
 }
@@ -152,6 +164,7 @@ async function executeRequest(method, path, body) {
       fields: e?.fields,
       conflicts: e?.conflicts,
       requiresConfirmation: e?.requires_confirmation === true,
+      details: data,
     });
   }
   if (method !== 'GET') {
